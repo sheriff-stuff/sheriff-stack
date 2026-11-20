@@ -178,11 +178,12 @@ def plugin_source_root(plugin_name, marketplace, clones: LocalClones):
         return None
     mp_source = marketplace.get("source") or {}
     if mp_source.get("source") == "directory":
-        mp_root = Path(mp_source.get("path", ""))
+        mp_root = Path(mp_source["path"]) if mp_source.get("path") else None
     else:
         mp_root = clones.find(remote_of(mp_source))
     listing = {}
-    for listing_root in (mp_root, Path(marketplace.get("installLocation", ""))):
+    install_location = marketplace.get("installLocation")
+    for listing_root in (mp_root, Path(install_location) if install_location else None):
         if listing_root and not listing:
             listing = read_json(listing_root / ".claude-plugin" / "marketplace.json") or {}
     entry = next(

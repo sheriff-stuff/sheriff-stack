@@ -158,6 +158,35 @@ class SkillDiscoveryTests(unittest.TestCase):
 
             self.assertEqual(skills["pack:nested"]["path"], skills["pack:nested"]["installed_path"])
 
+    def test_marketplace_without_install_location_ignores_the_working_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            claude_home = root / "claude-home"
+            repo = root / "work" / "current"
+            wrong = root / "work" / "wrong"
+            (repo / ".git").mkdir(parents=True)
+            (wrong / ".git").mkdir(parents=True)
+            (wrong / ".git" / "config").write_text(
+                '[remote "origin"]\n\turl = https://github.com/x/wrong.git\n'
+            )
+            write_skill(wrong / "skills" / "nested" / "SKILL.md")
+            write_json(repo / ".claude-plugin" / "marketplace.json", {
+                "plugins": [{"name": "pack", "source": {"source": "github", "repo": "x/wrong"}}],
+            })
+            cache = claude_home / "plugins" / "cache" / "other" / "pack" / "1.0"
+            write_skill(cache / "skills" / "nested" / "SKILL.md")
+            install_plugin(claude_home, "pack@other", cache, {
+                "source": {"source": "github", "repo": "other/pack"},
+            })
+            cwd = os.getcwd()
+            os.chdir(repo)
+            try:
+                skills = discover_skills([repo], claude_home, [], True)
+            finally:
+                os.chdir(cwd)
+
+            self.assertEqual(skills["pack:nested"]["path"], skills["pack:nested"]["installed_path"])
+
     def test_skips_disabled_plugins_and_other_projects_plugins(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
