@@ -1,7 +1,7 @@
 // One skill, as data for the map page. scripts/build.mjs puts this file into the page.
 // It runs before the page exists, so touch the page only inside a custom block's render().
 // Put a custom block's state and functions above MAP.
-// Row, note, card, line and chip text takes **bold** and `code`.
+// All text but a part's name takes **bold** and `code`.
 
 /**
  * @typedef {object} SkillMap
@@ -10,7 +10,7 @@
  * @property {Part[]} parts
  * @property {boolean} [ordered]     false when the skill has no order, so that no part gets a step number. Default true.
  * @property {number} [firstNumber]  The number of the first step, when the skill does not count from 1.
- * @property {FileEntry[]} [files]   Leave out when the skill writes none. The page lists a file from the part that writes it.
+ * @property {FileEntry[]} [files]   Leave out when the skill writes none. The page lists a file at the part that writes it.
  * @property {string} [filesTitle]   Where the files go, such as 'Temp folder'. Default 'Files'.
  * @property {string} [css]          Styles for custom blocks. The light series colors are hard to read as text;
  *                                   var(--ink) and var(--ink2) are the text colors. Other variables: --muted, --hair,
@@ -21,6 +21,7 @@
  * @property {Who} [who]             Who does most of it. Leave out when the part is not an action.
  * @property {'step' | 'rule' | 'run'} [kind]  step: one step, with a number. This is the default. rule: something that holds
  *                                   through the whole run. run: the numbers of a real past run. Only a step gets a number.
+ * @property {string | number} [number]  The skill's own number for this step, when it differs from the count.
  * @property {Row[]} rows            A few short lines.
  * @property {Block[]} [blocks]
  *
@@ -29,7 +30,8 @@
  *
  * @typedef {[label: string, text: string, kind?: 'limit' | 'gap']} Row
  *   A short label and one short sentence.
- *   limit: a known fault or cap. gap: something the reader needs that nothing in the skill's repo settles.
+ *   limit: a fault or a cap that the skill's files state.
+ *   gap: something the reader must know to use the skill, that a search of the skill's repo does not answer.
  *
  * @typedef {object} FileEntry       A file the skill writes or changes.
  * @property {string} name
@@ -37,7 +39,8 @@
  * @property {number} part           Index, from 0, of the part that first writes it.
  *
  * @typedef {CardsBlock | FlowBlock | GridBlock | CustomBlock} Block
- *   Each block also takes title?: string, and note?: string for one line under it.
+ *   Each block also takes title?: string, and note?: string for one line of help. The note sits under the block, or
+ *   above the controls of a custom block.
  *
  * @typedef {object} CardsBlock      Things of one kind, side by side: options, rubrics, modes.
  * @property {'cards'} type
@@ -46,7 +49,8 @@
  * @property {string} title
  * @property {Color} [color]
  * @property {string} [text]
- * @property {[label: string, value?: string, bad?: 'bad'][]} [lines]  A list, or a small table. 'bad' marks a failing value.
+ * @property {[label: string, value?: string, bad?: 'bad'][]} [lines]  A list, or a small table. The value is short and sits
+ *                                   in bold at the right. 'bad' marks a failing value.
  * @property {string[]} [chips]
  * @property {number} [pick]         Index of the default chip.
  *
@@ -74,7 +78,8 @@
  *
  * @typedef {object} CustomBlock     Something the reader must try out to understand, such as a formula or a state that changes.
  * @property {'custom'} type
- * @property {(box: HTMLElement, h: Helpers) => void} render  Runs each time the part opens, so keep state outside it.
+ * @property {(box: HTMLElement, h: Helpers) => void} render  Draws into box, which starts empty. Runs each time the part
+ *                                   opens, so keep state outside it.
  * @property {((box: HTMLElement) => void)[]} [shots]  Each one runs after the block is drawn and puts it in another state:
  *                                   it sets the state that render reads, or it operates the controls in box. The build
  *                                   takes one more screenshot after each, because a part's screenshot shows only the first state.

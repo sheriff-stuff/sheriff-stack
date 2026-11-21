@@ -15,8 +15,9 @@ const HELP = [
   '',
   'With MAP_FILE, builds DIR/page.html from the map. Checks the map, loads the page in headless Chrome',
   'or Edge, and writes one screenshot of each part to DIR/shots, plus one for each entry in a custom',
-  'block\'s shots. Prints one JSON object: { page, errors, warnings, shots, changed }.',
-  'changed lists the screenshots that differ from the build before.',
+  'block\'s shots. Prints one JSON object: { page, errors, warnings, shots, sheet, changed }.',
+  'shots is the folder of screenshots. sheet is one image of them all. changed names the screenshots',
+  'that differ from the build before.',
   '',
   'Options:',
   '  --out DIR       Where to write (default: the folder of MAP_FILE)',
@@ -29,7 +30,7 @@ const HELP = [
 
 const LIMITS = { parts: 8, rows: 6, lines: 2, height: 1600 };
 const MAP_FIELDS = ['title', 'lede', 'parts', 'ordered', 'firstNumber', 'files', 'filesTitle', 'css'];
-const PART_FIELDS = ['name', 'who', 'kind', 'rows', 'blocks'];
+const PART_FIELDS = ['name', 'who', 'kind', 'number', 'rows', 'blocks'];
 const PART_KINDS = ['step', 'rule', 'run'];
 const WHO = ['you', 'agent', 'script'];
 const BLOCK_TYPES = ['cards', 'flow', 'grid', 'custom'];
@@ -42,6 +43,9 @@ function fail(code, message) {
   process.exit(code);
 }
 
+// Git Bash gives /c/Users/... where Node expects C:/Users/...
+const native = (p) => (process.platform === 'win32' ? p.replace(/^\/([a-zA-Z])\//, '$1:/') : p);
+
 function parseArgs(argv) {
   const args = { open: false, shots: true, new: false };
   for (let i = 0; i < argv.length; i++) {
@@ -52,9 +56,9 @@ function parseArgs(argv) {
     else if (a === '--no-shots') args.shots = false;
     else if (a === '--out' || a === '--browser') {
       if (!argv[i + 1]) fail(2, 'Error: ' + a + ' needs a value.\n\n' + HELP);
-      args[a.slice(2)] = argv[++i];
+      args[a.slice(2)] = native(argv[++i]);
     } else if (a.startsWith('--')) fail(2, 'Error: unknown option ' + a + '.\n\n' + HELP);
-    else if (!args.map) args.map = a;
+    else if (!args.map) args.map = native(a);
     else fail(2, 'Error: give one MAP_FILE. Received a second: ' + a + '\n\n' + HELP);
   }
   if (!args.new && !args.map) fail(2, 'Error: give --new or a MAP_FILE.\n\n' + HELP);
@@ -88,16 +92,20 @@ function validate(map) {
   if (!Array.isArray(map.parts) || !map.parts.length) return { errors: errors.concat('parts must be a non-empty array.'), warnings };
   if (map.parts.length > LIMITS.parts) warnings.push(map.parts.length + ' parts. Past ' + LIMITS.parts + ', the reader cannot take in the strip at a glance.');
 
+  const isStep = (p) => p && (p.kind == null || p.kind === 'step');
   map.parts.forEach((p, i) => {
     const at = 'parts[' + i + ']';
     if (!p || typeof p !== 'object') { errors.push(at + ' must be an object.'); return; }
     unknown(at, p, PART_FIELDS);
     if (!isText(p.name)) errors.push(at + '.name must be a non-empty string.');
     if (p.kind != null && !PART_KINDS.includes(p.kind)) errors.push(at + '.kind must be one of: ' + oneOf(PART_KINDS) + '. Received: ' + JSON.stringify(p.kind));
+    if (p.number != null && typeof p.number !== 'string' && typeof p.number !== 'number') errors.push(at + '.number must be a string or a number.');
+    if (map.ordered !== false && !isStep(p) && map.parts.slice(0, i).some(isStep) && map.parts.slice(i + 1).some(isStep)) warnings.push(at + ' is not a step and sits between two steps, so the strip loses the arrow between them.');
     if (p.who != null && !WHO.includes(p.who)) errors.push(at + '.who must be one of: ' + oneOf(WHO) + '. Received: ' + JSON.stringify(p.who));
     if (!Array.isArray(p.rows)) errors.push(at + '.rows must be an array.');
     else {
       if (p.rows.length > LIMITS.rows) warnings.push(at + ' has ' + p.rows.length + ' rows. Past ' + LIMITS.rows + ', a part reads as a wall of text.');
+      if (p.rows.length < 3 && !(Array.isArray(p.blocks) && p.blocks.length)) warnings.push(at + ' has ' + p.rows.length + ' rows and no block, so the reader clicks for little.');
       p.rows.forEach((r, j) => {
         const ra = at + '.rows[' + j + ']';
         if (!Array.isArray(r) || !isText(r[0]) || !isText(r[1])) { errors.push(ra + ' must be [label, text] or [label, text, kind].'); return; }
@@ -202,12 +210,24 @@ const PROBE = [
 ].join('\n');
 
 const sha = (file) => crypto.createHash('sha1').update(fs.readFileSync(file)).digest('hex');
+const pngSize = (file) => { const b = fs.readFileSync(file); return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) }; };
+
+// One page of every screenshot, three across, for a look at all parts at once.
+function sheetHtml(shotDir, names) {
+  const W = 520, tiles = names.map((name) => { const s = pngSize(path.join(shotDir, name)); return { name, h: Math.round(s.h * W / s.w) }; });
+  let height = 16;
+  for (let i = 0; i < tiles.length; i += 3) height += Math.max(...tiles.slice(i, i + 3).map((t) => t.h)) + 46;
+  const html = '<!doctype html><meta charset="utf-8"><style>body{margin:0;padding:16px;background:#fff;font:14px system-ui,sans-serif;display:grid;grid-template-columns:repeat(3,' + W + 'px);gap:16px;align-items:start}'
+    + 'figure{margin:0}figcaption{font-weight:700;padding:0 0 6px}img{width:' + W + 'px;border:1px solid #c3c2b7;display:block}</style>'
+    + tiles.map((t) => '<figure><figcaption>' + t.name.replace('.png', '') + '</figcaption><img src="' + t.name + '"></figure>').join('');
+  return { html, width: 3 * W + 4 * 16, height };
+}
 
 function build(args) {
   const mapPath = path.resolve(args.map);
   if (!fs.existsSync(mapPath)) fail(2, 'Error: MAP_FILE not found: ' + mapPath);
   const outDir = path.resolve(args.out || path.dirname(mapPath));
-  const result = { page: null, errors: [], warnings: [], shots: [], changed: [] };
+  const result = { page: null, errors: [], warnings: [], shots: null, sheet: null, changed: [] };
   const done = () => { process.stdout.write(JSON.stringify(result, null, 2) + '\n'); process.exit(result.errors.length ? 1 : 0); };
 
   const src = fs.readFileSync(mapPath, 'utf8');
@@ -253,18 +273,27 @@ function build(args) {
       if (fs.existsSync(shotDir)) for (const name of fs.readdirSync(shotDir)) before[name] = sha(path.join(shotDir, name));
       fs.rmSync(shotDir, { recursive: true, force: true });
       fs.mkdirSync(shotDir, { recursive: true });
+      result.shots = shotDir;
+      const made = [];
       const snap = (name, height, hash) => {
         const file = path.join(shotDir, name + '.png');
         headless(['--window-size=1100,' + Math.max(600, Math.min(height + 20, 6000)), '--screenshot=' + file], pathToFileURL(result.page).href + '?theme=light#' + hash);
         if (!fs.existsSync(file)) { result.warnings.push('No screenshot for ' + name + '.'); return; }
-        result.shots.push(file);
-        if (before[name + '.png'] !== sha(file)) result.changed.push(file);
+        made.push(name + '.png');
+        if (before[name + '.png'] !== sha(file)) result.changed.push(name + '.png');
       };
       probe.heights.forEach((height, i) => {
         if (height > LIMITS.height) result.warnings.push('parts[' + i + '] is ' + height + 'px tall. Past ' + LIMITS.height + 'px, the reader scrolls a long way to see it all.');
         snap('part-' + i, height, 'part=' + i);
       });
       for (const s of probe.shots) snap('part-' + s.part + '-shot-' + s.id, s.height, 'part=' + s.part + '&shot=' + s.id);
+      if (made.length) {
+        const sheet = sheetHtml(shotDir, made), sheetPage = path.join(shotDir, 'sheet.html'), sheetFile = path.join(shotDir, 'sheet.png');
+        fs.writeFileSync(sheetPage, sheet.html);
+        headless(['--window-size=' + sheet.width + ',' + sheet.height, '--screenshot=' + sheetFile], pathToFileURL(sheetPage).href);
+        fs.rmSync(sheetPage, { force: true });
+        if (fs.existsSync(sheetFile)) result.sheet = sheetFile;
+      }
     }
     fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
