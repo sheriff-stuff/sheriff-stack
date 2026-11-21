@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,12 +8,15 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HELP = [
-  'Usage: node scripts/build.mjs MAP_FILE [--out DIR] [--open] [--no-shots] [--browser PATH]',
+  'Usage: node scripts/build.mjs --new',
+  '       node scripts/build.mjs MAP_FILE [--out DIR] [--open] [--no-shots] [--browser PATH]',
   '',
-  'Builds DIR/page.html from MAP_FILE (a copy of assets/map.js that you filled in).',
-  'Checks the map, loads the page in headless Chrome or Edge, and writes one screenshot of each part',
-  'to DIR/shots, plus one for each entry in a custom block\'s shots.',
-  'Prints one JSON object: { page, errors, warnings, shots }.',
+  '--new makes a temp folder with a blank map in it and prints { map }.',
+  '',
+  'With MAP_FILE, builds DIR/page.html from the map. Checks the map, loads the page in headless Chrome',
+  'or Edge, and writes one screenshot of each part to DIR/shots, plus one for each entry in a custom',
+  'block\'s shots. Prints one JSON object: { page, errors, warnings, shots, changed }.',
+  'changed lists the screenshots that differ from the build before.',
   '',
   'Options:',
   '  --out DIR       Where to write (default: the folder of MAP_FILE)',
@@ -23,11 +27,15 @@ const HELP = [
   'Exit codes: 0 no errors, 1 the map or the page has errors, 2 bad arguments.',
 ].join('\n');
 
+const LIMITS = { parts: 8, rows: 6, lines: 2, height: 1600 };
+const MAP_FIELDS = ['title', 'lede', 'parts', 'ordered', 'firstNumber', 'files', 'filesTitle', 'css'];
+const PART_FIELDS = ['name', 'who', 'kind', 'rows', 'blocks'];
+const PART_KINDS = ['step', 'rule', 'run'];
 const WHO = ['you', 'agent', 'script'];
 const BLOCK_TYPES = ['cards', 'flow', 'grid', 'custom'];
 const MARKS = ['full', 'part', 'ring', 'x', 'skip', 'text', ''];
-const KINDS = ['limit', 'gap'];
-const TALL = 1600;
+const ROW_KINDS = ['limit', 'gap'];
+const ASSETS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets');
 
 function fail(code, message) {
   process.stderr.write(message + '\n');
@@ -35,10 +43,11 @@ function fail(code, message) {
 }
 
 function parseArgs(argv) {
-  const args = { open: false, shots: true };
+  const args = { open: false, shots: true, new: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--help' || a === '-h') { process.stdout.write(HELP + '\n'); process.exit(0); }
+    else if (a === '--new') args.new = true;
     else if (a === '--open') args.open = true;
     else if (a === '--no-shots') args.shots = false;
     else if (a === '--out' || a === '--browser') {
@@ -48,41 +57,57 @@ function parseArgs(argv) {
     else if (!args.map) args.map = a;
     else fail(2, 'Error: give one MAP_FILE. Received a second: ' + a + '\n\n' + HELP);
   }
-  if (!args.map) fail(2, 'Error: MAP_FILE is missing.\n\n' + HELP);
+  if (!args.new && !args.map) fail(2, 'Error: give --new or a MAP_FILE.\n\n' + HELP);
   return args;
 }
 
-const words = (s) => String(s).replace(/[*\x60]/g, '').trim().split(/\s+/).filter(Boolean).length;
+function newMap() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-trail-'));
+  const header = [
+    '// The build warns past ' + LIMITS.parts + ' parts, ' + LIMITS.rows + ' rows in a part, ' + LIMITS.lines + ' lines in a row, one line in a flow row,',
+    '// and ' + LIMITS.height + 'px of part height. A warning names what the reader loses. A row that drops a condition makes the',
+    '// page wrong, so a detail that does not fit a row goes in a note or a block.',
+  ].join('\n');
+  const map = path.join(dir, 'map.js');
+  fs.writeFileSync(map, header + '\n' + fs.readFileSync(path.join(ASSETS, 'map.js'), 'utf8'));
+  process.stdout.write(JSON.stringify({ map }, null, 2) + '\n');
+}
+
 const isText = (v) => typeof v === 'string' && v.trim() !== '';
+const oneOf = (list) => list.map((x) => JSON.stringify(x)).join(', ');
 
 function validate(map) {
   const errors = [], warnings = [];
-  const long = (where, text, max, cost) => { if (words(text) > max) warnings.push(where + ' has ' + words(text) + ' words. Past ' + max + ', ' + cost); };
+  const unknown = (where, obj, fields) => {
+    for (const key of Object.keys(obj)) if (!fields.includes(key)) errors.push(where + ' has an unknown field: ' + key + '. Its fields: ' + fields.join(', ') + '.');
+  };
   if (!map || typeof map !== 'object') return { errors: ['MAP must be an object.'], warnings };
+  unknown('MAP', map, MAP_FIELDS);
   if (!isText(map.title)) errors.push('title must be a non-empty string.');
   if (!isText(map.lede)) errors.push('lede must be a non-empty string.');
   if (!Array.isArray(map.parts) || !map.parts.length) return { errors: errors.concat('parts must be a non-empty array.'), warnings };
-  if (map.parts.length > 8) warnings.push(map.parts.length + ' parts. Past 8, the reader cannot take in the strip at a glance.');
+  if (map.parts.length > LIMITS.parts) warnings.push(map.parts.length + ' parts. Past ' + LIMITS.parts + ', the reader cannot take in the strip at a glance.');
 
   map.parts.forEach((p, i) => {
     const at = 'parts[' + i + ']';
-    if (!isText(p.name)) errors.push(at + '.name must be a non-empty string.'); else long(at + '.name', p.name, 3, 'a name wraps in its box.');
-    if (p.always != null && typeof p.always !== 'boolean') errors.push(at + '.always must be true or absent.');
-    if (p.who != null && !WHO.includes(p.who)) errors.push(at + '.who must be one of: ' + WHO.join(', ') + '. Received: ' + JSON.stringify(p.who));
+    if (!p || typeof p !== 'object') { errors.push(at + ' must be an object.'); return; }
+    unknown(at, p, PART_FIELDS);
+    if (!isText(p.name)) errors.push(at + '.name must be a non-empty string.');
+    if (p.kind != null && !PART_KINDS.includes(p.kind)) errors.push(at + '.kind must be one of: ' + oneOf(PART_KINDS) + '. Received: ' + JSON.stringify(p.kind));
+    if (p.who != null && !WHO.includes(p.who)) errors.push(at + '.who must be one of: ' + oneOf(WHO) + '. Received: ' + JSON.stringify(p.who));
     if (!Array.isArray(p.rows)) errors.push(at + '.rows must be an array.');
     else {
-      if (p.rows.length > 6) warnings.push(at + ' has ' + p.rows.length + ' rows. Past 6, a part reads as a wall of text.');
+      if (p.rows.length > LIMITS.rows) warnings.push(at + ' has ' + p.rows.length + ' rows. Past ' + LIMITS.rows + ', a part reads as a wall of text.');
       p.rows.forEach((r, j) => {
         const ra = at + '.rows[' + j + ']';
         if (!Array.isArray(r) || !isText(r[0]) || !isText(r[1])) { errors.push(ra + ' must be [label, text] or [label, text, kind].'); return; }
-        if (r[2] != null && !KINDS.includes(r[2])) errors.push(ra + '[2] must be one of: ' + KINDS.join(', ') + ', or absent. Received: ' + JSON.stringify(r[2]));
-        long(ra + ' text', r[1], 14, 'a row is no longer one short line.');
+        if (r[2] != null && !ROW_KINDS.includes(r[2])) errors.push(ra + '[2] must be one of: ' + oneOf(ROW_KINDS) + ', or absent. Received: ' + JSON.stringify(r[2]));
       });
     }
     if (p.blocks != null && !Array.isArray(p.blocks)) errors.push(at + '.blocks must be an array.');
     (Array.isArray(p.blocks) ? p.blocks : []).forEach((b, j) => {
       const ba = at + '.blocks[' + j + ']';
-      if (!b || !BLOCK_TYPES.includes(b.type)) { errors.push(ba + '.type must be one of: ' + BLOCK_TYPES.join(', ') + '. Received: ' + JSON.stringify(b && b.type)); return; }
+      if (!b || !BLOCK_TYPES.includes(b.type)) { errors.push(ba + '.type must be one of: ' + oneOf(BLOCK_TYPES) + '. Received: ' + JSON.stringify(b && b.type)); return; }
       if (b.type === 'cards') {
         if (!Array.isArray(b.cards) || !b.cards.length) { errors.push(ba + '.cards must be a non-empty array.'); return; }
         b.cards.forEach((c, k) => {
@@ -92,12 +117,7 @@ function validate(map) {
           if (c.chips != null && !(Array.isArray(c.chips) && c.chips.every(isText))) errors.push(ca + '.chips must be an array of strings.');
         });
       }
-      if (b.type === 'flow') {
-        if (!Array.isArray(b.chains) || !b.chains.length || !b.chains.every((c) => Array.isArray(c) && c.length && c.every(isText))) errors.push(ba + '.chains must be an array of arrays of strings.');
-        else b.chains.forEach((c, k) => {
-          if (c.length > 4) warnings.push(ba + '.chains[' + k + '] has ' + c.length + ' boxes. Past 4, the row wraps.');
-        });
-      }
+      if (b.type === 'flow' && !(Array.isArray(b.chains) && b.chains.length && b.chains.every((c) => Array.isArray(c) && c.length && c.every(isText)))) errors.push(ba + '.chains must be an array of arrays of strings.');
       if (b.type === 'grid') {
         if (!Array.isArray(b.cols) || !b.cols.length) { errors.push(ba + '.cols must be a non-empty array.'); return; }
         if (!Array.isArray(b.rows) || !b.rows.length) { errors.push(ba + '.rows must be a non-empty array.'); return; }
@@ -108,7 +128,7 @@ function validate(map) {
           r.cells.forEach((c, m) => {
             const kind = Array.isArray(c) ? c[0] : c;
             if (kind === 'text' && !(Array.isArray(c) && isText(c[1]))) errors.push(ga + '.cells[' + m + '] must be ["text", value].');
-            if (!MARKS.includes(kind)) errors.push(ga + '.cells[' + m + '] mark must be one of: ' + MARKS.map((x) => JSON.stringify(x)).join(', ') + '. Received: ' + JSON.stringify(kind));
+            if (!MARKS.includes(kind)) errors.push(ga + '.cells[' + m + '] mark must be one of: ' + oneOf(MARKS) + '. Received: ' + JSON.stringify(kind));
           });
         });
       }
@@ -145,7 +165,7 @@ function findBrowser(given) {
 
 const PROBE = [
   '<script>(function () {',
-  '  var out = { errors: [], heights: [], wide: [], shots: [], rows: 1 };',
+  '  var out = { errors: [], heights: [], wide: [], long: [], flows: [], shots: [], rows: 1 };',
   '  try {',
   '    if (!TRAIL.go) throw new Error("The page script did not start. " + TRAIL.errors.join(" "));',
   '    var tops = {};',
@@ -155,11 +175,21 @@ const PROBE = [
   '      TRAIL.go(i);',
   '      out.heights.push(document.documentElement.scrollHeight);',
   '      if (document.documentElement.scrollWidth > window.innerWidth + 1) out.wide.push(i);',
+  '      Array.prototype.forEach.call(document.querySelectorAll("#detail dl > dd"), function (dd, j) {',
+  '        var cs = getComputedStyle(dd);',
+  '        var lines = Math.round((dd.getBoundingClientRect().height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / parseFloat(cs.lineHeight));',
+  '        if (lines > ' + LIMITS.lines + ') out.long.push([i, j, lines]);',
+  '      });',
+  '      Array.prototype.forEach.call(document.querySelectorAll("#detail .block"), function (block, j) {',
+  '        Array.prototype.forEach.call(block.querySelectorAll(".chain"), function (chain, k) {',
+  '          if (chain.offsetHeight > chain.firstElementChild.offsetHeight * 1.5) out.flows.push([i, j, k]);',
+  '        });',
+  '      });',
   '    }',
   '    MAP.parts.forEach(function (p, i) {',
   '      (p.blocks || []).forEach(function (b, j) {',
   '        (b.shots || []).forEach(function (f, k) {',
-  '          try { f(); TRAIL.go(i); } catch (e) { TRAIL.errors.push("parts[" + i + "].blocks[" + j + "].shots[" + k + "]: " + (e && e.message || e)); }',
+  '          TRAIL.shoot(i, j, k);',
   '          out.shots.push({ part: i, id: j + "." + k, height: document.documentElement.scrollHeight });',
   '        });',
   '      });',
@@ -171,69 +201,72 @@ const PROBE = [
   '})();</' + 'script>',
 ].join('\n');
 
-function headless(browser, extra, url) {
-  return spawnSync(browser, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run'].concat(extra, [url]),
-    { encoding: 'utf8', timeout: 90000, maxBuffer: 256 * 1024 * 1024 });
-}
+const sha = (file) => crypto.createHash('sha1').update(fs.readFileSync(file)).digest('hex');
 
-function main() {
-  const args = parseArgs(process.argv.slice(2));
+function build(args) {
   const mapPath = path.resolve(args.map);
   if (!fs.existsSync(mapPath)) fail(2, 'Error: MAP_FILE not found: ' + mapPath);
   const outDir = path.resolve(args.out || path.dirname(mapPath));
-  const result = { page: null, errors: [], warnings: [], shots: [] };
+  const result = { page: null, errors: [], warnings: [], shots: [], changed: [] };
   const done = () => { process.stdout.write(JSON.stringify(result, null, 2) + '\n'); process.exit(result.errors.length ? 1 : 0); };
 
   const src = fs.readFileSync(mapPath, 'utf8');
   let map;
   try { map = vm.runInNewContext(src + '\n;MAP;', { console }, { filename: mapPath }); }
   catch (e) {
-    result.errors.push('The map file did not run: ' + (e && e.message || e) + '. It must define "const MAP = {...}" and touch the page only inside a custom block\'s render().');
+    const line = new RegExp(mapPath.replace(/[.*+?^$()[\]{}|\\]/g, '\\$&') + ':(\\d+)').exec(String(e && e.stack));
+    result.errors.push('The map file did not run' + (line ? ' (line ' + line[1] + ')' : '') + ': ' + (e && e.message || e) + '. It must define "const MAP = {...}" and touch the page only inside a custom block\'s render().');
     done();
   }
   const checked = validate(map);
   result.errors = checked.errors; result.warnings = checked.warnings;
   if (result.errors.length) done();
 
-  const template = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'page.html'), 'utf8');
+  const template = fs.readFileSync(path.join(ASSETS, 'page.html'), 'utf8');
   const body = src.replace(/^(?:\s*\/\/[^\n]*\n)+/, '').replace(/\/\*\*(?:(?!\*\/)[\s\S])*@typedef \{object\} SkillMap[\s\S]*?\*\/\s*/, '');
   const html = template.replace('/*__MAP__*/', () => body.replace(/<\/script/gi, '<\\/script'));
   fs.mkdirSync(outDir, { recursive: true });
   result.page = path.join(outDir, 'page.html');
   fs.writeFileSync(result.page, html);
 
-  if (args.shots) {
-    const browser = findBrowser(args.browser);
-    if (!browser) result.warnings.push('No Chrome or Edge found' + (args.browser ? ' at ' + args.browser : '') + ', so the page was not loaded or checked. Give one with --browser PATH, or open the page and check each part yourself.');
+  const browser = args.shots ? findBrowser(args.browser) : null;
+  if (args.shots && !browser) result.warnings.push('No Chrome or Edge found' + (args.browser ? ' at ' + args.browser : '') + ', so the page was not loaded or checked. Give one with --browser PATH, or open the page and check each part yourself.');
+  if (browser) {
+    const profile = path.join(outDir, '.browser');
+    const headless = (extra, url) => spawnSync(browser, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--user-data-dir=' + profile].concat(extra, [url]),
+      { encoding: 'utf8', timeout: 90000, maxBuffer: 256 * 1024 * 1024 });
+    const probePath = path.join(outDir, 'check.html');
+    fs.writeFileSync(probePath, html.replace('</body>', () => PROBE + '\n</body>'));
+    const dump = headless(['--window-size=1100,900', '--dump-dom'], pathToFileURL(probePath).href);
+    fs.rmSync(probePath, { force: true });
+    const found = /<pre id="trail-check">([\s\S]*?)<\/pre>/.exec(dump.stdout || '');
+    if (!found) result.errors.push('The browser did not load the page' + (dump.error ? ': ' + dump.error.message : '.'));
     else {
-      const probePath = path.join(outDir, 'check.html');
-      fs.writeFileSync(probePath, html.replace('</body>', () => PROBE + '\n</body>'));
-      const dump = headless(browser, ['--window-size=1100,900', '--dump-dom'], pathToFileURL(probePath).href);
-      fs.rmSync(probePath, { force: true });
-      const found = /<pre id="trail-check">([\s\S]*?)<\/pre>/.exec(dump.stdout || '');
-      if (!found) result.errors.push('The browser did not load the page' + (dump.error ? ': ' + dump.error.message : '.'));
-      else {
-        const probe = JSON.parse(found[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'));
-        result.errors.push(...probe.errors);
-        if (probe.rows > 1) result.warnings.push('The strip of parts wraps to ' + probe.rows + ' rows at 1100px, so the order is harder to follow.');
-        for (const i of probe.wide) result.warnings.push('parts[' + i + '] is wider than the page at 1100px, so the reader scrolls sideways.');
-        const shotDir = path.join(outDir, 'shots');
-        fs.rmSync(shotDir, { recursive: true, force: true });
-        fs.mkdirSync(shotDir, { recursive: true });
-        const snap = (name, height, hash) => {
-          const file = path.join(shotDir, name + '.png');
-          headless(browser, ['--window-size=1100,' + Math.max(600, Math.min(height + 20, 6000)), '--screenshot=' + file],
-            pathToFileURL(result.page).href + '?theme=light#' + hash);
-          if (fs.existsSync(file)) result.shots.push(file);
-          else result.warnings.push('No screenshot for ' + name + '.');
-        };
-        probe.heights.forEach((height, i) => {
-          if (height > TALL) result.warnings.push('parts[' + i + '] is ' + height + 'px tall. Past ' + TALL + 'px, the reader scrolls a long way to see it all.');
-          snap('part-' + i, height, 'part=' + i);
-        });
-        for (const s of probe.shots) snap('part-' + s.part + '-shot-' + s.id, s.height, 'part=' + s.part + '&shot=' + s.id);
-      }
+      const probe = JSON.parse(found[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'));
+      result.errors.push(...probe.errors);
+      if (probe.rows > 1) result.warnings.push('The strip of parts wraps to ' + probe.rows + ' rows at 1100px, so the order is harder to follow.');
+      for (const i of probe.wide) result.warnings.push('parts[' + i + '] is wider than the page at 1100px, so the reader scrolls sideways.');
+      for (const [i, j, lines] of probe.long) result.warnings.push('parts[' + i + '].rows[' + j + '] wraps to ' + lines + ' lines. Past ' + LIMITS.lines + ', a row is no longer a short line.');
+      for (const [i, j, k] of probe.flows) result.warnings.push('parts[' + i + '].blocks[' + j + '].chains[' + k + '] wraps, so its last arrow hangs at the end of a line.');
+
+      const shotDir = path.join(outDir, 'shots'), before = {};
+      if (fs.existsSync(shotDir)) for (const name of fs.readdirSync(shotDir)) before[name] = sha(path.join(shotDir, name));
+      fs.rmSync(shotDir, { recursive: true, force: true });
+      fs.mkdirSync(shotDir, { recursive: true });
+      const snap = (name, height, hash) => {
+        const file = path.join(shotDir, name + '.png');
+        headless(['--window-size=1100,' + Math.max(600, Math.min(height + 20, 6000)), '--screenshot=' + file], pathToFileURL(result.page).href + '?theme=light#' + hash);
+        if (!fs.existsSync(file)) { result.warnings.push('No screenshot for ' + name + '.'); return; }
+        result.shots.push(file);
+        if (before[name + '.png'] !== sha(file)) result.changed.push(file);
+      };
+      probe.heights.forEach((height, i) => {
+        if (height > LIMITS.height) result.warnings.push('parts[' + i + '] is ' + height + 'px tall. Past ' + LIMITS.height + 'px, the reader scrolls a long way to see it all.');
+        snap('part-' + i, height, 'part=' + i);
+      });
+      for (const s of probe.shots) snap('part-' + s.part + '-shot-' + s.id, s.height, 'part=' + s.part + '&shot=' + s.id);
     }
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 
   if (args.open && !result.errors.length) {
@@ -244,4 +277,5 @@ function main() {
   done();
 }
 
-main();
+const args = parseArgs(process.argv.slice(2));
+if (args.new) newMap(); else build(args);

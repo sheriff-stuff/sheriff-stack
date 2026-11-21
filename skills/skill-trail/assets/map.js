@@ -8,9 +8,9 @@
  * @property {string} title
  * @property {string} lede           What the skill does, in one line.
  * @property {Part[]} parts
- * @property {boolean} [ordered]     false when the parts are topics with no order. Default true.
+ * @property {boolean} [ordered]     false when the skill has no order, so that no part gets a step number. Default true.
  * @property {number} [firstNumber]  The number of the first step, when the skill does not count from 1.
- * @property {FileEntry[]} [files]   Leave out when the skill writes none.
+ * @property {FileEntry[]} [files]   Leave out when the skill writes none. The page lists a file from the part that writes it.
  * @property {string} [filesTitle]   Where the files go, such as 'Temp folder'. Default 'Files'.
  * @property {string} [css]          Styles for custom blocks. The light series colors are hard to read as text;
  *                                   var(--ink) and var(--ink2) are the text colors. Other variables: --muted, --hair,
@@ -19,7 +19,8 @@
  * @typedef {object} Part            One box in the strip. The reader sees one part at a time.
  * @property {string} name           It sits in a small box.
  * @property {Who} [who]             Who does most of it. Leave out when the part is not an action.
- * @property {boolean} [always]      true for a rule that holds through the whole run. It gets no step number.
+ * @property {'step' | 'rule' | 'run'} [kind]  step: one step, with a number. This is the default. rule: something that holds
+ *                                   through the whole run. run: the numbers of a real past run. Only a step gets a number.
  * @property {Row[]} rows            A few short lines.
  * @property {Block[]} [blocks]
  *
@@ -28,12 +29,12 @@
  *
  * @typedef {[label: string, text: string, kind?: 'limit' | 'gap']} Row
  *   A short label and one short sentence.
- *   limit: a known fault or cap. gap: something the reader needs that the skill's files do not settle.
+ *   limit: a known fault or cap. gap: something the reader needs that nothing in the skill's repo settles.
  *
- * @typedef {object} FileEntry       A file the skill writes. It appears at the part that first writes it.
+ * @typedef {object} FileEntry       A file the skill writes or changes.
  * @property {string} name
  * @property {string} [desc]
- * @property {number} part           Index into parts, from 0.
+ * @property {number} part           Index, from 0, of the part that first writes it.
  *
  * @typedef {CardsBlock | FlowBlock | GridBlock | CustomBlock} Block
  *   Each block also takes title?: string, and note?: string for one line under it.
@@ -71,11 +72,12 @@
  * @typedef {'full' | 'part' | 'ring' | 'x' | 'skip' | 'text' | ''} Mark
  *   full: large dot. part: small dot. ring: empty circle. x: red cross, a failure. skip: a dash, not counted.
  *
- * @typedef {object} CustomBlock     The thing that text explains worst, as something the reader operates.
+ * @typedef {object} CustomBlock     Something the reader must try out to understand, such as a formula or a state that changes.
  * @property {'custom'} type
  * @property {(box: HTMLElement, h: Helpers) => void} render  Runs each time the part opens, so keep state outside it.
- * @property {(() => void)[]} [shots]  Each one puts the block in another state, such as a moved slider. The build takes
- *                                   one more screenshot after each, because a part's screenshot shows only the first state.
+ * @property {((box: HTMLElement) => void)[]} [shots]  Each one runs after the block is drawn and puts it in another state:
+ *                                   it sets the state that render reads, or it operates the controls in box. The build
+ *                                   takes one more screenshot after each, because a part's screenshot shows only the first state.
  * @typedef {object} Helpers
  * @property {(tag: string, className?: string, text?: string) => HTMLElement} el
  * @property {(parent: HTMLElement, text: string) => HTMLElement} rich  Appends text with **bold** and `code` to parent.
@@ -85,9 +87,9 @@
  * @property {(o: {value: number, min?: number, max?: number, step?: number, color?: Color, label?: string,
  *             onInput?: (v: number) => void}) => HTMLInputElement & {set(v: number): void}} slider
  *   Returns the input to append. It shows no number, and is at most 360px wide unless you set its style.maxWidth.
- *   label is its name for screen readers.
+ *   label is its name for screen readers. set(v) moves it and does not call onInput.
  * @property {(options: string[], index: number, onPick: (i: number) => void) => HTMLElement & {set(i: number): void}} pick
- *   A row of buttons for a few fixed states. It marks the picked button itself.
+ *   A row of buttons for a few fixed states. It marks the picked button itself. set(i) marks one and does not call onPick.
  *
  * @typedef {1 | 2 | 3 | 4 | 5 | 6 | 7 | 8} Color
  *   A series color: 1 blue, 2 orange, 3 aqua, 4 yellow, 5 pink, 6 green, 7 violet, 8 red. Each color is checked
