@@ -1,0 +1,634 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bounty-hunter: how it works</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --muted: #898781;
+  --hair: #e1e0d9; --axis: #c3c2b7; --border: rgba(11,11,11,.12);
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4;
+  --accent: #2a78d6; --wash: rgba(42,120,214,.10); --crit: #d03b3b; --warn-wash: #fbeed2;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #898781;
+    --hair: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,.14);
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181;
+    --accent: #3987e5; --wash: rgba(57,135,229,.16); --crit: #e66767; --warn-wash: #33290f;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #898781;
+  --hair: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,.14);
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181;
+  --accent: #3987e5; --wash: rgba(57,135,229,.16); --crit: #e66767; --warn-wash: #33290f;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink);
+  font: 17px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1000px; margin: 0 auto; padding: 32px 20px 80px; }
+h1 { font-size: 34px; margin: 0; letter-spacing: -.5px; }
+h2 { font-size: 22px; margin: 48px 0 4px; }
+p { margin: 6px 0; }
+.lede { font-size: 20px; }
+.hint { color: var(--ink2); font-size: 15px; }
+code { font: 14px/1.4 ui-monospace, Consolas, monospace; background: var(--hair); padding: 1px 5px; border-radius: 4px; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+/* step strip */
+.strip { list-style: none; display: grid; grid-template-columns: repeat(7, 1fr); gap: 14px; padding: 0; margin: 16px 0 10px; }
+.strip li { position: relative; }
+.strip li + li::before { content: "›"; position: absolute; left: -12px; top: 50%; transform: translateY(-50%);
+  color: var(--muted); font-size: 20px; line-height: 1; }
+.step { width: 100%; height: 100%; background: var(--surface); border: 2px solid var(--border); border-radius: 12px;
+  padding: 10px 6px 12px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.step:hover { border-color: var(--axis); }
+.step .n { width: 28px; height: 28px; border-radius: 50%; background: var(--hair); display: grid; place-items: center;
+  font-weight: 700; font-size: 15px; }
+.step .name { font-weight: 700; line-height: 1.2; }
+.step[aria-current="step"] { border-color: var(--accent); background: var(--wash); }
+.step[aria-current="step"] .n { background: var(--accent); color: #fff; }
+.who { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink2);
+  border: 1px solid var(--axis); border-radius: 99px; padding: 0 8px; white-space: nowrap; }
+.key { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--ink2); font-size: 15px; margin: 0 0 14px; }
+
+/* detail */
+.detail { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 20px 22px 22px; }
+.detail-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.detail-head h3 { font-size: 24px; margin: 0; }
+.nav { margin-left: auto; display: flex; gap: 8px; }
+.nav button { background: var(--surface); border: 1px solid var(--axis); border-radius: 8px; padding: 4px 14px; }
+.nav button:disabled { opacity: .35; cursor: default; }
+.cols { display: grid; grid-template-columns: 1.25fr 1fr; gap: 26px; align-items: start; }
+dl { margin: 0; display: grid; grid-template-columns: 92px 1fr; gap: 10px 14px; align-items: baseline; }
+dt { font-size: 12px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--ink2); }
+dd { margin: 0; }
+dt.limit, dd.limit { background: var(--warn-wash); padding: 4px 8px; margin: 0 -8px; }
+dt.limit { border-radius: 8px 0 0 8px; margin-right: -14px; }
+dd.limit { border-radius: 0 8px 8px 0; }
+
+/* folder */
+.folder { border: 1px solid var(--hair); border-radius: 10px; padding: 12px 14px; }
+.folder .title { font-size: 12px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--ink2); margin-bottom: 8px; }
+.folder ul { list-style: none; margin: 0; padding: 0; }
+.folder li { display: flex; gap: 10px; align-items: baseline; padding: 5px 8px; border-radius: 8px; transition: opacity .2s; }
+.folder .fname { font: 15px ui-monospace, Consolas, monospace; white-space: nowrap; }
+.folder .fdesc { color: var(--ink2); font-size: 14px; }
+.folder li.off { opacity: .28; }
+.folder li.new { background: var(--wash); }
+.folder li.new::after { content: "new"; margin-left: auto; font-size: 12px; font-weight: 700; letter-spacing: .06em;
+  text-transform: uppercase; color: var(--ink2); }
+.folder .empty { color: var(--ink2); font-size: 15px; padding: 5px 8px; }
+
+/* extras */
+.extra { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--hair); }
+.cards { display: grid; gap: 14px; }
+.cards.q { grid-template-columns: 1fr 1fr; }
+.cards.sc { grid-template-columns: repeat(4, 1fr); }
+.card { border: 1px solid var(--hair); border-radius: 10px; padding: 12px 14px; }
+.card h4 { margin: 0 0 2px; font-size: 17px; display: flex; align-items: center; gap: 8px; }
+.card .ask { color: var(--ink2); font-size: 15px; margin: 0 0 10px; line-height: 1.35; min-height: 2.7em; }
+.sw { width: 12px; height: 12px; border-radius: 3px; flex: none; display: inline-block; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { border: 1px solid var(--axis); border-radius: 99px; padding: 2px 12px; font-size: 15px; }
+.chip.rec { border-color: var(--accent); background: var(--wash); font-weight: 700; }
+.labels { list-style: none; margin: 0; padding: 0; font-size: 15px; }
+.labels li { display: flex; gap: 6px; padding: 3px 0; border-top: 1px solid var(--hair); }
+.labels .num { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 700; }
+.labels .x { color: var(--crit); font-weight: 700; width: 14px; flex: none; }
+.labels .ok { width: 14px; flex: none; }
+.note { color: var(--ink2); font-size: 15px; margin-top: 12px; }
+.note .x { color: var(--crit); font-weight: 700; }
+.flow { display: grid; grid-template-columns: auto 40px auto 1fr; gap: 6px 0; align-items: center; justify-items: start; }
+.box { border: 2px solid var(--border); border-radius: 10px; padding: 8px 16px; font-weight: 700; background: var(--surface); justify-self: stretch; text-align: center; }
+.arrow { color: var(--muted); font-size: 22px; justify-self: center; }
+.down { grid-column: 1; color: var(--ink2); font-size: 15px; padding-left: 18px; }
+.down b { color: var(--muted); font-size: 20px; margin-right: 8px; }
+.sub { font-size: 19px; margin: 0 0 8px; }
+.extra > .sub:not(:first-child) { margin-top: 30px; }
+.chatgrid { display: grid; align-items: center; }
+.chatgrid .gh { font-size: 13px; color: var(--ink2); text-align: center; font-variant-numeric: tabular-nums; padding-bottom: 4px; }
+.chatgrid .gh.l { text-align: left; }
+.chatgrid .gh.r { text-align: right; }
+.chatgrid .gl, .chatgrid .gc, .chatgrid .ga { height: 38px; border-top: 1px solid var(--hair); display: flex; align-items: center; }
+.chatgrid .gl { gap: 8px; font-weight: 700; }
+.chatgrid .gc { justify-content: center; }
+.chatgrid .ga { justify-content: flex-end; font-weight: 700; font-variant-numeric: tabular-nums; }
+.chatgrid .sum { border-top: 2px solid var(--axis); }
+.dot { border-radius: 50%; display: inline-block; background: var(--ink2); }
+.dot.full { width: 16px; height: 16px; }
+.dot.part { width: 9px; height: 9px; }
+.ring { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--axis); display: inline-block; }
+.gx { color: var(--crit); font-weight: 700; }
+.gskip { color: var(--muted); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: center; color: var(--ink2); font-size: 15px; margin-top: 12px; }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+
+/* grade */
+.presets { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 16px; }
+.presets button { background: var(--surface); border: 1px solid var(--axis); border-radius: 99px; padding: 4px 16px; }
+.presets button[aria-pressed="true"] { border-color: var(--accent); background: var(--wash); font-weight: 700; }
+.gradecard { border: 1px solid var(--hair); border-radius: 10px; padding: 20px; }
+.top { display: grid; grid-template-columns: 170px 1fr; gap: 24px; align-items: center; margin-bottom: 22px; }
+.hero { text-align: center; }
+.hero .letter { font-size: 84px; font-weight: 700; line-height: 1; }
+.hero .of { color: var(--ink2); font-size: 16px; margin-top: 6px; }
+.bar { display: flex; height: 10px; background: var(--hair); border-radius: 99px; overflow: hidden; }
+.seg { height: 100%; border-right: 2px solid var(--surface); min-width: 0; }
+.seg:hover, .seg:focus { filter: brightness(1.15); outline: none; }
+.scale { position: relative; height: 56px; margin-top: 2px; }
+.scale .tick { position: absolute; top: 0; width: 1px; height: 8px; background: var(--axis); }
+.scale .tnum { position: absolute; top: 10px; transform: translateX(-50%); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.scale .zone { position: absolute; top: 30px; transform: translateX(-50%); font-size: 15px; color: var(--muted); font-weight: 700; }
+.scale .zone.on { color: var(--ink); font-size: 18px; top: 27px; }
+.scale .mark { position: absolute; top: -1px; transform: translateX(-50%); font-size: 13px; line-height: 1; color: var(--ink); transition: left .15s; }
+.rows { display: grid; grid-template-columns: minmax(170px, 1.1fr) minmax(200px, 2fr) 100px 86px 80px; align-items: center; }
+.rows .h { font-size: 12px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--ink2); padding-bottom: 6px; align-self: end; }
+.rows .lab, .rows .axes { text-transform: none; letter-spacing: 0; font-size: 13px; line-height: 18px; }
+.rows .lab { display: flex; flex-direction: column; align-items: flex-end; padding-bottom: 11px; }
+.rows .axes { display: flex; gap: 10px; padding-left: 16px; font-weight: 400; }
+.axis { flex: 1; position: relative; height: 41px; margin: 0 11px; }
+.axis .at { position: absolute; top: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center;
+  font-variant-numeric: tabular-nums; white-space: nowrap; }
+.axis .at::after { content: ""; width: 1px; height: 5px; background: var(--axis); }
+.valpad { width: 46px; flex: none; }
+.rows .c { padding: 10px 0; border-top: 1px solid var(--hair); height: 100%; display: flex; align-items: center; }
+.rows .r { justify-content: flex-end; text-align: right; font-variant-numeric: tabular-nums; }
+.rows .h.r { text-align: right; }
+.rows .nm { gap: 8px; font-weight: 700; }
+.rows .sl { gap: 10px; padding-left: 16px; }
+.rows input[type=range] { flex: 1; min-width: 0; height: 28px; margin: 0; background: none; cursor: pointer;
+  -webkit-appearance: none; appearance: none; }
+.rows input[type=range]::-webkit-slider-runnable-track { height: 8px; border-radius: 99px;
+  background: linear-gradient(to right, var(--c) calc(11px + (100% - 22px) * var(--v)), var(--hair) 0); }
+.rows input[type=range]::-moz-range-track { height: 8px; border-radius: 99px;
+  background: linear-gradient(to right, var(--c) calc(11px + (100% - 22px) * var(--v)), var(--hair) 0); }
+.rows input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: -7px;
+  border-radius: 50%; background: var(--c); border: 3px solid var(--surface); box-shadow: 0 0 0 1px var(--axis); }
+.rows input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--c);
+  border: 3px solid var(--surface); box-shadow: 0 0 0 1px var(--axis); }
+.rows .val { width: 46px; text-align: right; font-variant-numeric: tabular-nums; }
+.rows .pts { font-weight: 700; }
+.rows .dim { color: var(--ink2); }
+.foot { color: var(--ink2); font-size: 15px; margin-top: 14px; }
+#tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--page); border-radius: 8px; padding: 6px 10px;
+  font-size: 14px; line-height: 1.35; display: none; z-index: 5; }
+#tip b { font-size: 16px; display: block; }
+@media (max-width: 820px) {
+  .strip { grid-template-columns: repeat(4, 1fr); }
+  .cols, .cards.q, .top { grid-template-columns: 1fr; }
+  .cards.sc { grid-template-columns: 1fr 1fr; }
+  .rows { grid-template-columns: 1fr 70px 60px 60px; }
+  .rows .h.hs { display: none; }
+  .rows .nm { grid-column: 1 / -1; padding-bottom: 0; }
+  .rows .sl { border-top: 0; padding-top: 0; padding-left: 0; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>bounty-hunter</h1>
+    <p class="lede">Reads your past agent chats. <b>Grades</b> them. <b>Drafts fixes</b> for your skills.</p>
+  </header>
+
+  <section id="run">
+    <p class="hint">Click a step, or press ← →.</p>
+    <ol class="strip" id="strip"></ol>
+    <div class="key">
+      <span><span class="who">script</span> fixed code</span>
+      <span><span class="who">agent</span> AI judgment</span>
+      <span><span class="who">you</span> your answer</span>
+    </div>
+    <div class="detail" id="detail"></div>
+  </section>
+</main>
+<div id="tip" role="tooltip"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+// Turns **bold** and `code` in this page's own strings into nodes.
+function rich(parent, text) {
+  for (const part of text.split(/(\*\*[^*]+\*\*|`[^`]+`)/)) {
+    if (part.startsWith('**')) parent.append(el('b', '', part.slice(2, -2)));
+    else if (part.startsWith('`')) parent.append(el('code', '', part.slice(1, -1)));
+    else if (part) parent.append(part);
+  }
+  return parent;
+}
+
+const SERIES = { eff: 'var(--s1)', cq: 'var(--s2)', pc: 'var(--s3)', vb: 'var(--s4)', cov: 'var(--s5)' };
+
+const SCORERS = [
+  { id: 'eff', name: 'Efficiency', ask: 'Did it waste effort?',
+    labels: [['highly efficient', 1], ['mostly efficient', 0.8], ['mostly inefficient', 0.4], ['highly inefficient', 0.2]] },
+  { id: 'cq', name: 'Code quality', ask: 'Would a senior reviewer merge it?',
+    labels: [['approve', 1], ['block', 0.2], ['no code to judge', null]] },
+  { id: 'pc', name: 'Procedure', ask: 'Did it follow rules and use the right skills?',
+    labels: [['fully compliant', 1], ['mostly compliant', 0.8], ['noncompliant', 0.2]] },
+  { id: 'vb', name: 'Verbosity', ask: 'Was the text the right length?',
+    labels: [['proportionate', 1], ['verbose', 0.2], ['terse', 0.1]] },
+];
+
+// Scores from the run on 2026-11-20: efficiency, code quality, procedure, verbosity. null = no code to judge.
+const CHATS = [[0.8,0.2,0.8,1],[0.4,null,1,1],[0.4,null,0.8,1],[0.4,null,0.8,1],[0.8,null,1,1],[0.8,null,0.2,1],[1,null,1,1],[0.4,0.2,0.2,0.2],[0.4,0.2,0.8,1],[0.4,0.2,0.8,1],[0.4,null,0.8,1],[1,null,1,1]];
+const USED_A_SKILL = [true,true,true,true,true,true,true,true,true,true,true,true];
+const RUN = { coverage: 1, fixes: 1 };
+const chatFails = (c) => c.some((v) => v != null && v < 0.5);
+const average = (k) => { const v = CHATS.map((c) => c[k]).filter((x) => x != null); return v.reduce((a, b) => a + b, 0) / v.length; };
+
+const FILES = [
+  { name: 'inventory.json', desc: 'skills and chats found', step: 1 },
+  { name: 'transcripts/', desc: 'one short file per chat', step: 1 },
+  { name: 'proposed/', desc: 'edited copies of skills', step: 4 },
+  { name: 'report.json', desc: 'scores, findings, fixes', step: 5 },
+  { name: 'report.html', desc: 'the page you open', step: 5 },
+];
+
+const STEPS = [
+  { name: 'Ask', who: 'you', rows: [
+      ['Asks', '**2 questions.** Then it starts.'],
+      ['Makes', 'An empty **temp folder**. Never in your repo.'],
+    ], extra: questions },
+  { name: 'Collect', who: 'script', rows: [
+      ['Runs', '`collect_sessions.py`'],
+      ['Reads', 'Claude Code chat history, **last 45 days**.'],
+      ['Keeps', '**Up to 12 chats.** Max 3 per skill. Max 4 with no skill.'],
+      ['Stops if', 'It finds **0 chats**.'],
+      ['Limit', 'Long chats lose their **middle**.', true],
+      ['Limit', 'A skill counts as used when it is only **named**.', true],
+    ] },
+  { name: 'Score', who: 'agent', rows: [
+      ['Reads', 'Each transcript, against **4 rubrics**.'],
+      ['Gives', 'Per rubric: a **label**, a **number**, a **reason**.'],
+    ], extra: (box) => { scorers(box); chatGrid(box); } },
+  { name: 'Add up', who: 'agent', rows: [
+      ['Grade', '**Average** each score. Curve it. Weight it.'],
+      ['Failed chat', 'Any score **under 0.5**.'],
+      ['Finds', 'The **3 top findings**.'],
+    ], extra: (box) => { gradeView(box); funnel(box); } },
+  { name: 'Draft fixes', who: 'agent', rows: [
+      ['Reads', 'The skill file and the **failed chats**.'],
+      ['Writes', 'An improved copy and a **diff**, in `proposed/`.'],
+      ['Default', '**No change.** A fix needs a missing or wrong instruction.'],
+      ['Safe', 'Your real skills stay **untouched**.'],
+      ['Limit', 'Drafts skip the **spec-guard** check.', true],
+    ] },
+  { name: 'Report', who: 'script', rows: [
+      ['First', 'The agent writes `report.json`.'],
+      ['Runs', '`render_report.py`'],
+      ['Makes', '`report.html`, and opens it.'],
+      ['Shows', 'Grade, findings, diffs, **share as PNG**.'],
+    ] },
+  { name: 'Tell you', who: 'agent', rows: [
+      ['Says', 'The **grade**, the 3 findings, the report link.'],
+      ['Asks', '**"Apply these suggestions?"**'],
+      ['Private', 'Nothing is uploaded.'],
+    ] },
+];
+
+let current = 0;
+
+function questions(box) {
+  const wrap = el('div', 'cards q');
+  const qs = [
+    ['Which chats?', ['This repo', 'All chats', 'Projects you pick']],
+    ['Which skills?', ['Project + global', 'Project only']],
+  ];
+  for (const [q, opts] of qs) {
+    const card = el('div', 'card');
+    card.append(el('h4', '', q));
+    const chips = el('div', 'chips');
+    opts.forEach((o, i) => chips.append(el('span', i === 0 ? 'chip rec' : 'chip', o)));
+    card.append(chips);
+    wrap.append(card);
+  }
+  box.append(wrap);
+  box.append(rich(el('p', 'note'), 'The **highlighted** answer is the recommended one.'));
+}
+
+function scorers(box) {
+  const wrap = el('div', 'cards sc');
+  for (const s of SCORERS) {
+    const card = el('div', 'card');
+    const h = el('h4');
+    const sw = el('span', 'sw'); sw.style.background = SERIES[s.id];
+    h.append(sw, s.name);
+    card.append(h, el('p', 'ask', s.ask));
+    const ul = el('ul', 'labels');
+    for (const [label, score] of s.labels) {
+      const li = el('li');
+      const fail = score != null && score < 0.5;
+      li.append(el('span', fail ? 'x' : 'ok', fail ? '✕' : ''), el('span', '', label),
+        el('span', 'num', score == null ? 'skip' : score.toFixed(1)));
+      ul.append(li);
+    }
+    card.append(ul);
+    wrap.append(card);
+  }
+  box.append(wrap);
+  const note = el('p', 'note');
+  note.append(el('span', 'x', '✕ '));
+  rich(note, 'Under 0.5. The chat **fails**.');
+  box.append(note);
+}
+
+function chatGrid(box) {
+  box.append(el('h4', 'sub', 'Your last run: ' + CHATS.length + ' chats'));
+  const g = el('div', 'chatgrid');
+  g.style.gridTemplateColumns = '150px repeat(' + CHATS.length + ', minmax(0, 1fr)) 84px';
+  g.append(el('div', 'gh l', 'Chat'));
+  CHATS.forEach((_, i) => g.append(el('div', 'gh', String(i + 1))));
+  g.append(el('div', 'gh r', 'Average'));
+  const label = (name, color) => {
+    const l = el('div', 'gl');
+    if (color) { const sw = el('span', 'sw'); sw.style.background = color; l.append(sw); }
+    l.append(name);
+    return l;
+  };
+  const cell = (mark, value, text) => {
+    const c = el('div', 'gc');
+    if (mark) c.append(mark);
+    c.setAttribute('role', 'img');
+    c.setAttribute('aria-label', text + ': ' + value);
+    hover(c, () => [value, text]);
+    return c;
+  };
+  SCORERS.forEach((s, k) => {
+    g.append(label(s.name, SERIES[s.id]));
+    CHATS.forEach((c, i) => {
+      const v = c[k], where = 'Chat ' + (i + 1) + ' · ' + s.name;
+      if (v == null) { g.append(cell(el('span', 'gskip', '–'), 'skip', where + ' · no code to judge')); return; }
+      const name = s.labels.find(([, score]) => score === v)[0];
+      let mark;
+      if (v < 0.5) mark = el('span', 'gx', '✕');
+      else { mark = el('span', v === 1 ? 'dot full' : 'dot part'); mark.style.background = SERIES[s.id]; }
+      g.append(cell(mark, v.toFixed(1), where + ' · ' + name));
+    });
+    g.append(el('div', 'ga', average(k).toFixed(2)));
+  });
+  if (USED_A_SKILL) {
+    g.append(label('Used a skill', SERIES.cov));
+    USED_A_SKILL.forEach((used, i) => {
+      const mark = el('span', used ? 'dot full' : 'ring');
+      if (used) mark.style.background = SERIES.cov;
+      g.append(cell(mark, used ? 'yes' : 'no', 'Chat ' + (i + 1) + ' · used a skill'));
+    });
+    g.append(el('div', 'ga', pct(RUN.coverage)));
+  }
+  const fl = label('Chat fails'); fl.classList.add('sum'); g.append(fl);
+  CHATS.forEach((c, i) => {
+    const bad = chatFails(c);
+    const x = cell(bad ? el('span', 'gx', '✕') : null, bad ? 'fails' : 'passes', 'Chat ' + (i + 1));
+    x.classList.add('sum'); g.append(x);
+  });
+  const n = el('div', 'ga sum', CHATS.filter(chatFails).length + ' of ' + CHATS.length); g.append(n);
+  box.append(g);
+
+  const lg = el('div', 'legend');
+  const item = (mark, text) => { const s = el('span'); s.append(mark, text); return s; };
+  lg.append(item(el('span', 'dot full'), '1.0'), item(el('span', 'dot part'), '0.8'),
+    item(el('span', 'gx', '✕'), 'under 0.5'), item(el('span', 'gskip', '–'), 'no code to judge'));
+  box.append(lg);
+}
+
+function funnel(box) {
+  box.append(el('h4', 'sub', 'Your last run'));
+  const failed = CHATS.filter(chatFails).length;
+  const flow = el('div', 'flow');
+  flow.append(el('div', 'box', CHATS.length + ' scored chats'), el('div', 'arrow', '→'), el('div', 'box', 'The grade'), el('div'));
+  const down = el('div', 'down'); down.append(el('b', '', '↓'), 'any score under 0.5');
+  flow.append(down, el('div'), el('div'), el('div'));
+  flow.append(el('div', 'box', failed + ' failed chats'), el('div', 'arrow', '→'),
+    el('div', 'box', RUN.fixes + (RUN.fixes === 1 ? ' suggested fix' : ' suggested fixes')), el('div'));
+  box.append(flow);
+}
+
+function gradeView(box) {
+  box.append(el('h4', 'sub', 'The grade'));
+  box.append(rich(el('p', 'hint'), 'Drag a slider. Each average gets a **curve**, then a **weight**.'));
+  const pr = el('div', 'presets'); pr.id = 'presets';
+  const card = el('div', 'gradecard');
+  const top = el('div', 'top');
+  const hero = el('div', 'hero');
+  hero.append(Object.assign(el('div', 'letter'), { id: 'letter' }), Object.assign(el('div', 'of'), { id: 'of' }));
+  const right = el('div');
+  const bar = Object.assign(el('div', 'bar'), { id: 'bar' }); bar.setAttribute('role', 'img');
+  right.append(bar, Object.assign(el('div', 'scale'), { id: 'scale' }));
+  top.append(hero, right);
+  card.append(top, Object.assign(el('div', 'rows'), { id: 'rows' }), rich(el('p', 'foot'), '**Skill coverage** has no curve.'));
+  box.append(pr, card);
+  buildGrade(); updateGrade();
+}
+
+function renderStrip() {
+  const strip = $('strip');
+  strip.replaceChildren();
+  STEPS.forEach((s, i) => {
+    const li = el('li');
+    const b = el('button', 'step');
+    b.type = 'button';
+    if (i === current) b.setAttribute('aria-current', 'step');
+    b.append(el('span', 'n', String(i)), el('span', 'name', s.name), el('span', 'who', s.who));
+    b.onclick = () => go(i);
+    li.append(b);
+    strip.append(li);
+  });
+}
+
+function renderDetail() {
+  const s = STEPS[current];
+  const d = $('detail');
+  d.replaceChildren();
+  const head = el('div', 'detail-head');
+  head.append(el('h3', '', 'Step ' + current + ' · ' + s.name), el('span', 'who', s.who));
+  const nav = el('div', 'nav');
+  const prev = el('button', '', '← Back'), next = el('button', '', 'Next →');
+  prev.type = next.type = 'button';
+  prev.disabled = current === 0; next.disabled = current === STEPS.length - 1;
+  prev.onclick = () => go(current - 1); next.onclick = () => go(current + 1);
+  nav.append(prev, next);
+  head.append(nav);
+  d.append(head);
+
+  const cols = el('div', 'cols');
+  const dl = el('dl');
+  for (const [k, v, limit] of s.rows) {
+    const dt = el('dt', limit ? 'limit' : '', limit ? '⚠ ' + k : k);
+    const dd = rich(el('dd', limit ? 'limit' : ''), v);
+    dl.append(dt, dd);
+  }
+  cols.append(dl);
+
+  const folder = el('div', 'folder');
+  folder.append(el('div', 'title', 'Temp folder'));
+  const ul = el('ul');
+  for (const f of FILES) {
+    const li = el('li', f.step > current ? 'off' : f.step === current ? 'new' : '');
+    li.append(el('span', 'fname', f.name), el('span', 'fdesc', f.desc));
+    ul.append(li);
+  }
+  folder.append(ul);
+  cols.append(folder);
+  d.append(cols);
+
+  if (s.extra) { const box = el('div', 'extra'); d.append(box); s.extra(box); }
+}
+
+function go(i) {
+  current = Math.max(0, Math.min(STEPS.length - 1, i));
+  hideTip();
+  renderStrip(); renderDetail();
+  history.replaceState(null, '', '#step=' + current);
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.target instanceof HTMLInputElement) return;
+  if (e.key === 'ArrowRight') go(current + 1);
+  if (e.key === 'ArrowLeft') go(current - 1);
+});
+
+/* ---------- the grade ---------- */
+const PARTS = [
+  { id: 'eff', name: 'Efficiency', w: 0.25, min: 0.2, curve: true },
+  { id: 'cq', name: 'Code quality', w: 0.25, min: 0.2, curve: true },
+  { id: 'pc', name: 'Procedure', w: 0.20, min: 0.2, curve: true },
+  { id: 'vb', name: 'Verbosity', w: 0.15, min: 0.1, curve: true },
+  { id: 'cov', name: 'Skill coverage', w: 0.15, min: 0, curve: false },
+];
+const GRADES = [[97, 'A+'], [93, 'A'], [90, 'A-'], [87, 'B+'], [83, 'B'], [80, 'B-'], [77, 'C+'], [73, 'C'], [70, 'C-'], [60, 'D'], [0, 'F']];
+const ZONES = [['F', 0, 60], ['D', 60, 70], ['C', 70, 80], ['B', 80, 90], ['A', 90, 100]];
+const PRESETS = [
+  { name: 'Your last run', v: { eff: average(0), cq: average(1), pc: average(2), vb: average(3), cov: RUN.coverage } },
+  { name: 'All perfect', v: { eff: 1, cq: 1, pc: 1, vb: 1, cov: 1 } },
+  { name: 'No skill used', v: { eff: 1, cq: 1, pc: 1, vb: 1, cov: 0 } },
+  { name: 'All fail', v: { eff: 0.2, cq: 0.2, pc: 0.2, vb: 0.1, cov: 0 } },
+];
+const state = { ...PRESETS[0].v };
+let preset = 0;
+const ui = {};
+
+const curved = (p) => (p.curve ? 0.5 + 0.5 * state[p.id] : state[p.id]);
+const points = (p) => curved(p) * p.w * 100;
+const pct = (x) => Math.round(x * 100) + '%';
+
+function buildGrade() {
+  const pr = $('presets');
+  PRESETS.forEach((p, i) => {
+    const b = el('button', '', p.name);
+    b.type = 'button';
+    b.onclick = () => { Object.assign(state, p.v); preset = i; updateGrade(); };
+    pr.append(b);
+  });
+
+  const rows = $('rows');
+  const lab = el('div', 'h hs lab');
+  lab.append(el('span', '', 'average'), el('span', '', 'after curve'));
+  const axes = el('div', 'h hs axes'), axis = el('div', 'axis');
+  for (const [left, raw, after] of [[0, '0', '50%'], [50, '0.5', '75%'], [100, '1', '100%']]) {
+    const at = el('span', 'at'); at.style.left = left + '%';
+    at.append(el('span', '', raw), el('span', '', after));
+    axis.append(at);
+  }
+  axes.append(axis, el('span', 'valpad'));
+  rows.append(lab, axes, el('div', 'h r', 'Curve'), el('div', 'h r', 'Weight'), el('div', 'h r', 'Points'));
+  const bar = $('bar');
+  for (const p of PARTS) {
+    const nm = el('div', 'c nm');
+    const sw = el('span', 'sw'); sw.style.background = SERIES[p.id];
+    nm.append(sw, p.name);
+    const sl = el('div', 'c sl');
+    const input = el('input');
+    input.type = 'range'; input.min = 0; input.max = 1; input.step = 0.01;
+    input.style.setProperty('--c', SERIES[p.id]);
+    input.setAttribute('aria-label', p.name + ' average');
+    input.oninput = () => { state[p.id] = Math.max(p.min, Number(input.value)); preset = -1; updateGrade(); };
+    const val = el('span', 'val');
+    sl.append(input, val);
+    const cv = el('div', 'c r'), wt = el('div', 'c r dim', '× ' + pct(p.w)), pt = el('div', 'c r pts');
+    rows.append(nm, sl, cv, wt, pt);
+
+    const seg = el('div', 'seg');
+    seg.style.background = SERIES[p.id];
+    seg.tabIndex = 0;
+    const lines = () => ['+' + points(p).toFixed(1) + ' points', p.name + ': ' + pct(curved(p)) + ' × ' + pct(p.w)];
+    hover(seg, lines);
+    seg.addEventListener('focus', () => showTip(lines(), null, seg));
+    seg.addEventListener('blur', hideTip);
+    bar.append(seg);
+    ui[p.id] = { input, val, cv, pt, seg };
+  }
+
+  const scale = $('scale');
+  for (const [name, a, b] of ZONES) {
+    if (a > 0) {
+      const t = el('span', 'tick'); t.style.left = a + '%';
+      const n = el('span', 'tnum', String(a)); n.style.left = a + '%';
+      scale.append(t, n);
+    }
+    const z = el('span', 'zone', name); z.style.left = (a + b) / 2 + '%'; z.dataset.zone = name; scale.append(z);
+  }
+  scale.append(Object.assign(el('span', 'mark', '▲'), { id: 'mark' }));
+}
+
+function updateGrade() {
+  let total = 0;
+  for (const p of PARTS) {
+    const u = ui[p.id], pts = points(p);
+    total += pts;
+    u.input.value = state[p.id];
+    u.input.style.setProperty('--v', state[p.id]);
+    u.val.textContent = p.curve ? state[p.id].toFixed(2) : pct(state[p.id]);
+    u.cv.textContent = p.curve ? '→ ' + pct(curved(p)) : 'none';
+    u.cv.classList.toggle('dim', !p.curve);
+    u.pt.textContent = pts.toFixed(1);
+    u.seg.style.width = pts + '%';
+    u.seg.style.display = pts > 0 ? '' : 'none';
+  }
+  total = Math.round(total * 100) / 100;
+  const letter = GRADES.find(([min]) => total >= min)[1];
+  $('letter').textContent = letter;
+  $('of').textContent = Math.round(total) + ' out of 100';
+  $('mark').style.left = total + '%';
+  $('bar').setAttribute('aria-label', 'Overall ' + Math.round(total) + ' out of 100, grade ' + letter);
+  document.querySelectorAll('.zone').forEach((z) => z.classList.toggle('on', z.dataset.zone === letter[0]));
+  [...$('presets').children].forEach((b, i) => b.setAttribute('aria-pressed', String(i === preset)));
+}
+
+function hover(node, lines) {
+  node.addEventListener('pointermove', (e) => showTip(lines(), e));
+  node.addEventListener('pointerleave', hideTip);
+}
+function showTip(lines, e, seg) {
+  const tip = $('tip');
+  tip.replaceChildren(el('b', '', lines[0]), lines[1]);
+  tip.style.display = 'block';
+  let x, y;
+  if (e) { x = e.clientX + 12; y = e.clientY + 14; }
+  else { const r = seg.getBoundingClientRect(); x = r.left; y = r.bottom + 8; }
+  tip.style.left = Math.min(x, innerWidth - tip.offsetWidth - 8) + 'px';
+  tip.style.top = y + 'px';
+}
+function hideTip() { $('tip').style.display = 'none'; }
+
+/* ---------- start ---------- */
+const theme = new URLSearchParams(location.search).get('theme');
+if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme;
+const m = location.hash.match(/step=(\d)/);
+if (m) current = Math.min(STEPS.length - 1, Number(m[1]));
+renderStrip(); renderDetail();
+</script>
+</body>
+</html>
