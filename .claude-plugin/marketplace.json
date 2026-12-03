@@ -1,13 +1,13 @@
 {
   "name": "sheriff-stack",
   "owner": {
-    "name": "Ben"
+    "name": "Sheriff"
   },
   "plugins": [
     {
       "name": "sheriff-stack",
       "source": "./",
-      "description": "Ben's skills, subagents and output styles for Claude Code."
+      "description": "Sheriff's skills, subagents and output styles for Claude Code."
     }
   ]
 }
