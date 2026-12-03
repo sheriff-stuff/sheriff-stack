@@ -17,7 +17,7 @@ The reader trusts the page in place of the skill, and acts on what it says. Put 
    node scripts/build.mjs --skill <skill folder> --open
    ```
 
-   It prints `{ map, page, commit }`. A `page` was built from the skill's files as they are now, and is open: reply with its path and `commit`, and stop, unless the person asked for the page to be drawn again. With no `page`, `map` is a blank map.
+   It prints `{ map, page, commit }`. A `page` was built from the skill's files as they are now, and is open: reply with its path and `commit`, and stop, unless the person asked for the page to be drawn again. `map` is the skill's map: blank when there is no `page`, and the one the page was built from when there is.
 
 2. **Read all of the skill:** its `SKILL.md`, each file and skill it points to, and its scripts. Defaults, caps and file names are often only in the scripts. Then search the skill's repo for the skill's name, and read the docs that cover all of the repo's skills. Other files often settle what the skill's own files leave out, such as who can start it.
 
@@ -32,7 +32,7 @@ The reader trusts the page in place of the skill, and acts on what it says. Put 
    - **The hard part.** Most skills have none. A formula or a state that changes, which the reader must try out to understand, becomes something the reader operates, with only the skill's own values and rules. A lookup, where each choice shows fixed text, reads faster as cards or a grid that are all in view.
    - **A real run:** look where the skill writes its files. When the files of a run are there, show the numbers of the newest run and where they come from. Leave out chat text and project names, because the reader can share the page.
 
-4. **Write the map.** Fill in `map`. Its comments define each field. Use the words the reader would say, not the skill's variable names.
+4. **Write the map.** Fill in `map`, or, to draw the page again, change the earlier map where the person asked. Its comments define each field. Use the words the reader would say, not the skill's variable names.
 
 5. **Build and look.**
 
