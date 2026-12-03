@@ -1,0 +1,15 @@
+{
+  "name": "markdown-preview-style",
+  "displayName": "Markdown Preview Style",
+  "description": "Styles the Markdown preview: gold bold text, to match the bold-colour Claude Code mod, and plain, smaller inline code.",
+  "publisher": "local",
+  "version": "1.0.0",
+  "license": "UNLICENSED",
+  "engines": { "vscode": "^1.60.0" },
+  "scripts": {
+    "install-local": "npx --yes @vscode/vsce package --allow-missing-repository --skip-license --out markdown-preview-style.vsix && code --install-extension markdown-preview-style.vsix --force"
+  },
+  "contributes": {
+    "markdown.previewStyles": ["./markdown-preview.css"]
+  }
+}
