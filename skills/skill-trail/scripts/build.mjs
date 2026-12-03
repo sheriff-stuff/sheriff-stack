@@ -8,10 +8,13 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HELP = [
-  'Usage: node scripts/build.mjs --new',
+  'Usage: node scripts/build.mjs --skill SKILL_DIR [--open]',
   '       node scripts/build.mjs MAP_FILE [--out DIR] [--open] [--no-shots] [--browser PATH]',
   '',
-  '--new makes a temp folder with a blank map in it and prints { map }.',
+  '--skill finds or makes the folder that holds the map and page of one skill, and prints { map, page, commit }.',
+  'The folder is ~/.skill-trail/NAME-HASH. HASH comes from the contents of the files in SKILL_DIR, so a skill',
+  'that changes gets a blank map in another folder. page is the finished page for the skill\'s files as they',
+  'are now, or null. commit is the commit of the skill\'s repo when the folder was made, or null outside git.',
   '',
   'With MAP_FILE, builds DIR/page.html from the map. Checks the map, loads the page in headless Chrome',
   'or Edge, and writes one screenshot of each part to DIR/shots, plus one for each entry in a custom',
@@ -21,7 +24,8 @@ const HELP = [
   '',
   'Options:',
   '  --out DIR       Where to write (default: the folder of MAP_FILE)',
-  '  --open          Open the page in the default browser when there are no errors',
+  '  --open          Open the page in the default browser when there are no errors. A build with --open and',
+  '                  no errors marks the page as finished. With --skill, opens the finished page.',
   '  --no-shots      Skip the browser check and the screenshots',
   '  --browser PATH  Chrome or Edge to use (default: found automatically)',
   '',
@@ -47,34 +51,79 @@ function fail(code, message) {
 const native = (p) => (process.platform === 'win32' ? p.replace(/^\/([a-zA-Z])\//, '$1:/') : p);
 
 function parseArgs(argv) {
-  const args = { open: false, shots: true, new: false };
+  const args = { open: false, shots: true };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--help' || a === '-h') { process.stdout.write(HELP + '\n'); process.exit(0); }
-    else if (a === '--new') args.new = true;
     else if (a === '--open') args.open = true;
     else if (a === '--no-shots') args.shots = false;
-    else if (a === '--out' || a === '--browser') {
+    else if (a === '--out' || a === '--browser' || a === '--skill') {
       if (!argv[i + 1]) fail(2, 'Error: ' + a + ' needs a value.\n\n' + HELP);
       args[a.slice(2)] = native(argv[++i]);
     } else if (a.startsWith('--')) fail(2, 'Error: unknown option ' + a + '.\n\n' + HELP);
     else if (!args.map) args.map = native(a);
     else fail(2, 'Error: give one MAP_FILE. Received a second: ' + a + '\n\n' + HELP);
   }
-  if (!args.new && !args.map) fail(2, 'Error: give --new or a MAP_FILE.\n\n' + HELP);
+  if (!args.skill === !args.map) fail(2, 'Error: give --skill SKILL_DIR or a MAP_FILE, not both.\n\n' + HELP);
   return args;
 }
 
-function newMap() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-trail-'));
+// The files of a skill, as one hash. Names that start with a dot, and folders that tools fill, are not the skill.
+function skillHash(dir) {
+  const hash = crypto.createHash('sha1');
+  const walk = (rel) => {
+    for (const name of fs.readdirSync(path.join(dir, rel)).sort()) {
+      if (name.startsWith('.') || name === 'node_modules' || name === '__pycache__') continue;
+      const at = rel ? rel + '/' + name : name;
+      const stat = fs.statSync(path.join(dir, at), { throwIfNoEntry: false });
+      if (stat && stat.isDirectory()) walk(at);
+      else if (stat && stat.isFile()) hash.update(at + '\0').update(fs.readFileSync(path.join(dir, at))).update('\0');
+    }
+  };
+  walk('');
+  return hash.digest('hex').slice(0, 12);
+}
+
+function skillCommit(dir) {
+  const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const head = git('rev-parse', '--short', 'HEAD');
+  if (head.status !== 0) return null;
+  return head.stdout.trim() + (git('status', '--porcelain', '--', '.').stdout.trim() ? ', plus changes that are not committed' : '');
+}
+
+const readTrail = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
+
+function openPage(page) {
+  const cmd = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', page]]
+    : process.platform === 'darwin' ? ['open', [page]] : ['xdg-open', [page]];
+  spawn(cmd[0], cmd[1], { detached: true, stdio: 'ignore' }).unref();
+}
+
+function forSkill(args) {
+  let skill = path.resolve(args.skill);
+  if (fs.statSync(skill, { throwIfNoEntry: false })?.isFile()) skill = path.dirname(skill);
+  if (!fs.existsSync(path.join(skill, 'SKILL.md'))) fail(2, 'Error: no SKILL.md in ' + skill + '. Give the folder that holds the skill\'s SKILL.md.');
+  const dir = path.join(os.homedir(), '.skill-trail', path.basename(skill).replace(/[^\w.-]+/g, '-') + '-' + skillHash(skill));
+  const map = path.join(dir, 'map.js'), trailFile = path.join(dir, 'trail.json'), pageFile = path.join(dir, 'page.html');
+  fs.mkdirSync(dir, { recursive: true });
+  let trail = readTrail(trailFile);
+  if (!trail) {
+    trail = { skill, commit: skillCommit(skill), finished: false };
+    fs.writeFileSync(trailFile, JSON.stringify(trail, null, 2) + '\n');
+  }
+  if (!fs.existsSync(map)) writeBlankMap(map);
+  const page = trail.finished && fs.existsSync(pageFile) ? pageFile : null;
+  if (page && args.open) openPage(page);
+  process.stdout.write(JSON.stringify({ map, page, commit: trail.commit }, null, 2) + '\n');
+}
+
+function writeBlankMap(map) {
   const header = [
     '// The build warns past ' + LIMITS.parts + ' parts, ' + LIMITS.rows + ' rows in a part, ' + LIMITS.lines + ' lines in a row, one line in a flow row,',
     '// and ' + LIMITS.height + 'px of part height. A warning names what the reader loses. A row that drops a condition makes the',
     '// page wrong, so a detail that does not fit a row goes in a note or a block.',
   ].join('\n');
-  const map = path.join(dir, 'map.js');
   fs.writeFileSync(map, header + '\n' + fs.readFileSync(path.join(ASSETS, 'map.js'), 'utf8'));
-  process.stdout.write(JSON.stringify({ map }, null, 2) + '\n');
 }
 
 const isText = (v) => typeof v === 'string' && v.trim() !== '';
@@ -298,13 +347,13 @@ function build(args) {
     fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 
-  if (args.open && !result.errors.length) {
-    const cmd = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', result.page]]
-      : process.platform === 'darwin' ? ['open', [result.page]] : ['xdg-open', [result.page]];
-    spawn(cmd[0], cmd[1], { detached: true, stdio: 'ignore' }).unref();
-  }
+  // --skill offers a page only when its last build was the one that the person saw.
+  const finished = args.open && !result.errors.length;
+  const trailFile = path.join(outDir, 'trail.json'), trail = readTrail(trailFile);
+  if (trail) fs.writeFileSync(trailFile, JSON.stringify({ ...trail, finished }, null, 2) + '\n');
+  if (finished) openPage(result.page);
   done();
 }
 
 const args = parseArgs(process.argv.slice(2));
-if (args.new) newMap(); else build(args);
+if (args.skill) forSkill(args); else build(args);
