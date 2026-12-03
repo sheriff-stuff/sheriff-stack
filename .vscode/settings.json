@@ -1,7 +1,15 @@
 {
   "workbench.colorTheme": "Catppuccin Mocha",
   "workbench.iconTheme": "catppuccin-mocha",
-  "markdown.styles": [".vscode/markdown-preview.css"],
+  "workbench.editor.useModal": "off",
+  "workbench.startupEditor": "none",
+  "editor.wordWrap": "on",
+  "editor.minimap.enabled": false,
+  "chat.disableAIFeatures": true,
+  "editor.fontFamily": "MesloLGL Nerd Font",
+  "terminal.integrated.fontFamily": "MesloLGL Nerd Font",
+  "terminal.integrated.fontSize": 14,
+  "cSpell.language": "en-GB",
   "catppuccin.colorOverrides": {
     "mocha": {
       "text": "#FFFFFF",
@@ -14,12 +22,10 @@
           "scope": "markup.bold",
           "settings": { "foreground": "#FFD75F", "fontStyle": "bold" },
         },
-        // The mod hides the ** marks. VS Code can't hide them, so they are dim grey.
         {
           "scope": "punctuation.definition.bold",
           "settings": { "foreground": "#6C7086", "fontStyle": "" },
         },
-        // Headings of every level are bold white, with dim # marks.
         {
           "scope": [
             "heading.1.markdown",
