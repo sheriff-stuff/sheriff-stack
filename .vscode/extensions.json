@@ -1,6 +1,9 @@
 {
   "recommendations": [
     "catppuccin.catppuccin-vsc",
-    "catppuccin.catppuccin-vsc-icons"
+    "catppuccin.catppuccin-vsc-icons",
+    // Not on the Marketplace, so VS Code can't install it from here.
+    // Install blamger-1.0.0.vsix from https://github.com/sheriff-stuff/blamger (private).
+    "local.blamger"
   ]
 }
