@@ -1,6 +1,7 @@
 {
   "workbench.colorTheme": "Catppuccin Mocha",
   "workbench.iconTheme": "catppuccin-mocha",
+  "markdown.styles": [".vscode/markdown-preview.css"],
   "catppuccin.colorOverrides": {
     "mocha": {
       "text": "#FFFFFF",
