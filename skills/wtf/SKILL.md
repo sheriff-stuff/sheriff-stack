@@ -1,5 +1,5 @@
 ---
-name: why
+name: wtf
 description: Ask why the agent made its last choice and what context it was missing.
 disable-model-invocation: true
 ---
