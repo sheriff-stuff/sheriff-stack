@@ -1,0 +1,1 @@
+{ "name": "path-links", "version": "0.1.0", "description": "Turns Windows file paths in Claude's replies into clickable file:/// links labelled relative to the project" }

@@ -1,0 +1,6 @@
+{
+  "name": "bold-colour",
+  "version": "0.1.0",
+  "description": "Colours bold key terms in Claude's replies, so the key points stand out",
+  "types": "./types/index.d.ts"
+}
