@@ -3,5 +3,9 @@
   "version": "0.1.1",
   "description": "Sheriff's skills, subagents and output styles for Claude Code.",
   "author": "Sheriff",
-  "license": "MIT"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sheriff-stuff/sheriff-stack.git"
+  }
 }
