@@ -88,13 +88,13 @@ Useful flags:
 - `--max-sessions N` — cap on sampled sessions (default 12).
 - `--skills-dir PATH` — nonstandard skill locations.
 - `--include-subagents` — include child or sidechain sessions.
-- `--full-transcripts` — keep the middle of long sessions; by default only the first 100 and last 40 entries are kept.
+- `--full-transcripts` — keep the middle of long sessions, and write each sampled session as an outline and chunks; by default only the first 100 and last 40 entries are kept.
 
 Read `$REPORT_DIR/inventory.json`. If `sessions_sampled` is 0, tell the user there is nothing recent to score in the selected conversation scope (suggest raising `--days` or choosing different projects) and stop. If `skills_found` is 0, continue — the report becomes a case for creating skills, and `skill_coverage` is 0.
 
 ## Step 2: Score each sampled transcript
 
-Scoring is based on efficiency, code quality, procedure compliance, and verbosity for the sessions sampled. Process datasets of 50 transcripts or fewer in a single batch. For datasets with more than 50 transcripts, use parallel batches (20 transcripts per batch recommended). Score batches in the current local agent process, or delegate only to local child agents that keep transcript contents on the user's machine. A full conversation can be over 100,000 tokens, so with full conversations size each batch to fit one context, and give a transcript too long to share a context its own local child agent. Pass the following rubrics as context:
+Scoring is based on efficiency, code quality, procedure compliance, and verbosity for the sessions sampled. Process datasets of 50 transcripts or fewer in a single batch. For datasets with more than 50 transcripts, use parallel batches (20 transcripts per batch recommended). Score batches in the current local agent process, or delegate only to local child agents that keep transcript contents on the user's machine. Pass the following rubrics as context:
 
 - `$SKILL_ROOT/scorers/efficiency.md`
 - `$SKILL_ROOT/scorers/code-quality.md`
@@ -102,6 +102,11 @@ Scoring is based on efficiency, code quality, procedure compliance, and verbosit
 - `$SKILL_ROOT/scorers/verbosity.md`
 
 Instructions: For each transcript in `$REPORT_DIR/transcripts/`, read it and judge it against all four rubrics. For each scorer record: label, numeric score (from the rubric's label table), and a 1–3 sentence reason citing specifics from the transcript. Apply the code-quality scorer only where the transcript shows code changes; otherwise record `insufficient_evidence` and exclude that result from the code-quality average and failed-conversation filter.
+
+With full conversations, a long transcript is too big for one agent to read, so `inventory.json` gives each sampled session an `outline_path` and `chunk_paths`. Score each session in two passes, with local child agents:
+
+1. **Chunk notes:** one child agent for each chunk reads all of it and writes notes against each rubric, with line numbers. It gives no scores, because one chunk can't be scored fairly alone.
+2. **Session scores:** one child agent for each session reads the outline, the chunk notes in order and the rubrics, and records the scores above. Where notes disagree or leave a question, it opens the full transcript at the cited lines.
 
 ## Step 3: Aggregate
 

@@ -59,7 +59,7 @@ def parse_args():
     p.add_argument("--skills-dir", action="append", default=[], help="extra skills directory to scan (repeatable)")
     p.add_argument("--include-subagents", action="store_true", help="include subagent sessions")
     p.add_argument("--full-transcripts", action="store_true",
-                   help="keep every entry of a long session, not only its start and end")
+                   help="keep every entry of a long session, and write an outline and chunks of it")
     p.add_argument("--out", default="./bounty-hunter-report")
     return p.parse_args()
 
@@ -513,6 +513,112 @@ def looks_injected(text: str) -> bool:
 
 
 
+CHUNK_BYTES = 50_000
+STRONG_EDGE_MIN_BYTES = 20_000
+STRONG_EDGE_TIE_BYTES = 5_000
+TRANSCRIPT_HEADER_LINES = 8
+COMMIT_RE = re.compile(r"\bgit\b[^\n]{0,60}?\bcommit\b")
+COMPACTION_PREFIX = "This session is being continued"
+EDGE_NAMES = {1: "user message", 2: "compaction", 3: "after commit", 4: "Skill call"}
+
+
+def entry_block(role, text) -> str:
+    return f"[{role}] {text}\n\n"
+
+
+def strong_edge(entries, i):
+    """Strength of the edge before entry i (1 is strongest), or None."""
+    role, text = entries[i]
+    if role == "user":
+        return 2 if text.startswith(COMPACTION_PREFIX) else 1
+    if (i >= 2 and entries[i - 1][0] == "output" and entries[i - 2][0].startswith("tool:")
+            and COMMIT_RE.search(entries[i - 2][1])):
+        return 3
+    if role == "tool:Skill":
+        return 4
+    return None
+
+
+def chunk_entries(entries):
+    """Cut entries into unbroken chunks, as docs/bounty-hunter-chunked-scoring.md describes.
+
+    Returns (start, end, reason) tuples, where end is exclusive and reason
+    names the edge the chunk starts at.
+    """
+    pos = [0]
+    for role, text in entries:
+        pos.append(pos[-1] + len(entry_block(role, text).encode("utf-8")))
+    chunks = []
+    start, reason, n = 0, "session start", len(entries)
+    while start < n:
+        if pos[n] - pos[start] <= CHUNK_BYTES:
+            chunks.append((start, n, reason))
+            break
+        last = start + 1
+        while last + 1 <= n and pos[last + 1] - pos[start] <= CHUNK_BYTES:
+            last += 1
+        edges = range(start + 1, last + 1)
+        strong = [i for i in edges
+                  if pos[i] - pos[start] >= STRONG_EDGE_MIN_BYTES and strong_edge(entries, i)]
+        assistant = [i for i in edges if entries[i][0] == "assistant"]
+        tools = [i for i in edges if entries[i][0].startswith("tool:") and entries[i][0] != "tool:Poll"]
+        if strong:
+            near = [i for i in strong if pos[strong[-1]] - pos[i] < STRONG_EDGE_TIE_BYTES]
+            best = min(strong_edge(entries, i) for i in near)
+            cut = max(i for i in near if strong_edge(entries, i) == best)
+            next_reason = EDGE_NAMES[best]
+        elif assistant:
+            cut, next_reason = assistant[-1], "assistant message"
+        elif tools:
+            cut, next_reason = tools[-1], "tool call"
+        else:
+            cut, next_reason = last, "size limit"
+        chunks.append((start, cut, reason))
+        start, reason = cut, next_reason
+    return chunks
+
+
+def entry_start_lines(entries):
+    """1-based line of each entry in the rendered transcript, plus the line after the last."""
+    lines, line = [], TRANSCRIPT_HEADER_LINES + 1
+    for role, text in entries:
+        lines.append(line)
+        line += entry_block(role, text).count("\n")
+    lines.append(line)
+    return lines
+
+
+def write_chunks(session_dir: Path, transcript_path: Path, sid, entries):
+    """Write outline.md and chunk-NN.md for one session; return their paths."""
+    session_dir.mkdir(parents=True, exist_ok=True)
+    lines = entry_start_lines(entries)
+    task = next((text for role, text in entries if role == "user"), "(none)")
+
+    outline = [f"# Outline of session {sid}", f"- full transcript: {transcript_path}", ""]
+    for i, (role, text) in enumerate(entries):
+        is_commit = role.startswith("tool:") and COMMIT_RE.search(text)
+        if role in ("user", "assistant") or role == "tool:Skill" or is_commit:
+            outline.append(f"L{lines[i]} {entry_block(role, text)}")
+    outline_path = session_dir / "outline.md"
+    outline_path.write_text("\n".join(outline), encoding="utf-8")
+
+    chunks = chunk_entries(entries)
+    paths = []
+    for k, (start, end, reason) in enumerate(chunks, 1):
+        header = [
+            f"# Session {sid}, chunk {k} of {len(chunks)}",
+            f"- full transcript: {transcript_path}, lines {lines[start]} to {lines[end] - 1}",
+            f"- starts at: {reason}",
+            f"- session task: {truncate(task, 500)}",
+            "",
+        ]
+        body = "".join(entry_block(role, text) for role, text in entries[start:end])
+        path = session_dir / f"chunk-{k:02d}.md"
+        path.write_text("\n".join(header) + "\n" + body, encoding="utf-8")
+        paths.append(str(path))
+    return str(outline_path), paths
+
+
 def render_transcript(meta, stats, skills_used, entries) -> str:
     lines = [
         f"# Session {meta.get('id')}",
@@ -716,6 +822,10 @@ def main():
                 encoding="utf-8",
             )
             s["transcript_path"] = str(tpath)
+            if args.full_transcripts:
+                s["outline_path"], s["chunk_paths"] = write_chunks(
+                    transcripts_dir / sid, tpath, sid, s["_entries"]
+                )
         del s["_entries"]
 
     skill_usage = {name: 0 for name in skills}
