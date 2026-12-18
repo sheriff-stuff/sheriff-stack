@@ -94,7 +94,7 @@ Read `$REPORT_DIR/inventory.json`. If `sessions_sampled` is 0, tell the user the
 
 ## Step 2: Score each sampled transcript
 
-Scoring is based on efficiency, code quality, procedure compliance, and verbosity for the sessions sampled. Process datasets of 50 transcripts or fewer in a single batch. For datasets with more than 50 transcripts, use parallel batches (20 transcripts per batch recommended). Score batches in the current local agent process, or delegate only to local child agents that keep transcript contents on the user's machine. With full conversations, score each transcript in its own local child agent: one long transcript can fill most of a context. Pass the following rubrics as context:
+Scoring is based on efficiency, code quality, procedure compliance, and verbosity for the sessions sampled. Process datasets of 50 transcripts or fewer in a single batch. For datasets with more than 50 transcripts, use parallel batches (20 transcripts per batch recommended). Score batches in the current local agent process, or delegate only to local child agents that keep transcript contents on the user's machine. A full conversation can be over 100,000 tokens, so with full conversations size each batch to fit one context, and give a transcript too long to share a context its own local child agent. Pass the following rubrics as context:
 
 - `$SKILL_ROOT/scorers/efficiency.md`
 - `$SKILL_ROOT/scorers/code-quality.md`
