@@ -44,7 +44,16 @@ Then ask **“Which skills should I evaluate?”** with:
 1. **Project skills + global skills** — recommended.
 2. **Project skills only**.
 
-For an all-conversations run, “Project skills” means skills from local git repositories inferred from the conversations' working directories. After these answers, proceed immediately.
+For an all-conversations run, “Project skills” means skills from local git repositories inferred from the conversations' working directories.
+
+### Ask how much of each conversation to read
+
+Then ask **“How much of each conversation should I read?”** with:
+
+1. **The start and end of long conversations** — recommended. Faster and cheaper.
+2. **Full conversations**. The middle of a long conversation is where most of its work happens. A run costs several times more.
+
+After these answers, proceed immediately.
 
 Never write artifacts into the user's repo. Create one fresh, collision-free scratch directory per run and use it as `REPORT_DIR` for every artifact:
 
@@ -60,12 +69,14 @@ Build the collector arguments from the startup answers:
 - All conversations: `--all-conversations`.
 - Project and global skills: add `--include-global-skills`.
 - Project skills only: do not add `--include-global-skills`.
+- Full conversations: add `--full-transcripts`.
 
 ```bash
 python3 "$SKILL_ROOT/scripts/collect_sessions.py" \
   --out "$REPORT_DIR" \
   <conversation-scope arguments> \
-  <skill-scope arguments>
+  <skill-scope arguments> \
+  <transcript-length argument>
 ```
 
 Useful flags:
@@ -77,12 +88,13 @@ Useful flags:
 - `--max-sessions N` — cap on sampled sessions (default 12).
 - `--skills-dir PATH` — nonstandard skill locations.
 - `--include-subagents` — include child or sidechain sessions.
+- `--full-transcripts` — keep the middle of long sessions; by default only the first 100 and last 40 entries are kept.
 
 Read `$REPORT_DIR/inventory.json`. If `sessions_sampled` is 0, tell the user there is nothing recent to score in the selected conversation scope (suggest raising `--days` or choosing different projects) and stop. If `skills_found` is 0, continue — the report becomes a case for creating skills, and `skill_coverage` is 0.
 
 ## Step 2: Score each sampled transcript
 
-Scoring is based on efficiency, code quality, procedure compliance, and verbosity for the sessions sampled. Process datasets of 50 transcripts or fewer in a single batch. For datasets with more than 50 transcripts, use parallel batches (20 transcripts per batch recommended). Score batches in the current local agent process, or delegate only to local child agents that keep transcript contents on the user's machine. Pass the following rubrics as context:
+Scoring is based on efficiency, code quality, procedure compliance, and verbosity for the sessions sampled. Process datasets of 50 transcripts or fewer in a single batch. For datasets with more than 50 transcripts, use parallel batches (20 transcripts per batch recommended). Score batches in the current local agent process, or delegate only to local child agents that keep transcript contents on the user's machine. With full conversations, score each transcript in its own local child agent: one long transcript can fill most of a context. Pass the following rubrics as context:
 
 - `$SKILL_ROOT/scorers/efficiency.md`
 - `$SKILL_ROOT/scorers/code-quality.md`

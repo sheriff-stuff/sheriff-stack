@@ -14,6 +14,7 @@ from collect_sessions import (
     discover_skills,
     find_claude_session_files,
     parse_claude_session,
+    render_transcript,
     session_matches_repos,
 )
 
@@ -408,6 +409,31 @@ class StreamingSessionReadTests(unittest.TestCase):
             self.assertEqual(entries[100], ("note", "[... 61 entries omitted ...]"))
             self.assertEqual(entries[101], ("assistant", "message-161"))
             self.assertEqual(entries[-1], ("assistant", "message-200"))
+
+
+    def test_keeps_every_entry_with_full_transcript(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "claude.jsonl"
+            write_jsonl(path, [{
+                "type": "assistant",
+                "sessionId": "claude-session",
+                "message": {
+                    "id": f"message-{index}",
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": f"message-{index}"}],
+                },
+            } for index in range(201)])
+
+            _, _, entries, _ = parse_claude_session(path, False, full_transcript=True)
+            rendered = render_transcript({"id": "claude-session"}, {
+                "user_turns": 0, "assistant_turns": 201, "tool_calls": 0,
+                "repeated_tool_calls": 0, "error_outputs": 0, "has_code_edits": False,
+            }, [], entries)
+
+            self.assertEqual(len(entries), 201)
+            self.assertEqual(entries[150], ("assistant", "message-150"))
+            self.assertIn("message-150", rendered)
+            self.assertNotIn("omitted", rendered)
 
 
 if __name__ == "__main__":

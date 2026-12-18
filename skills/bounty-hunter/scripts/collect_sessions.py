@@ -58,6 +58,8 @@ def parse_args():
     p.add_argument("--no-skill", type=int, default=4, help="max sampled sessions that used no skill")
     p.add_argument("--skills-dir", action="append", default=[], help="extra skills directory to scan (repeatable)")
     p.add_argument("--include-subagents", action="store_true", help="include subagent sessions")
+    p.add_argument("--full-transcripts", action="store_true",
+                   help="keep every entry of a long session, not only its start and end")
     p.add_argument("--out", default="./bounty-hunter-report")
     return p.parse_args()
 
@@ -326,14 +328,17 @@ def iter_jsonl_records(path: Path):
 class TranscriptBuffer:
     """Keep complete short transcripts and a bounded head/tail for long ones."""
 
-    def __init__(self):
+    def __init__(self, keep_all=False):
         self._entries = []
         self._tail = None
         self._total = 0
+        self._keep_all = keep_all
 
     def append(self, entry):
         self._total += 1
-        if self._tail is None:
+        if self._keep_all:
+            self._entries.append(entry)
+        elif self._tail is None:
             self._entries.append(entry)
             if len(self._entries) > MAX_TRANSCRIPT_ENTRIES:
                 self._tail = deque(self._entries[-TRANSCRIPT_TAIL:], maxlen=TRANSCRIPT_TAIL)
@@ -361,7 +366,7 @@ def detect_skill_candidates(text: str):
     return candidates
 
 
-def parse_claude_session(path: Path, include_subagents: bool):
+def parse_claude_session(path: Path, include_subagents: bool, full_transcript: bool = False):
     """Normalize one Claude Code JSONL session to the shared transcript shape."""
     try:
         records = iter_jsonl_records(path)
@@ -376,7 +381,7 @@ def parse_claude_session(path: Path, include_subagents: bool):
         "repeated_tool_calls": 0,
         "error_outputs": 0,
     }
-    entries = TranscriptBuffer()
+    entries = TranscriptBuffer(keep_all=full_transcript)
     seen_calls = {}
     seen_assistant_messages = set()
     used_tool_names = set()
@@ -521,11 +526,7 @@ def render_transcript(meta, stats, skills_used, entries) -> str:
         "## Condensed transcript",
         "",
     ]
-    shown = entries
-    if len(entries) > MAX_TRANSCRIPT_ENTRIES:
-        omitted = len(entries) - TRANSCRIPT_HEAD - TRANSCRIPT_TAIL
-        shown = entries[:TRANSCRIPT_HEAD] + [("note", f"[... {omitted} entries omitted ...]")] + entries[-TRANSCRIPT_TAIL:]
-    for role, text in shown:
+    for role, text in entries:
         lines.append(f"[{role}] {text}")
         lines.append("")
     return "\n".join(lines)
@@ -656,7 +657,7 @@ def main():
     in_scope_count = 0
     session_files = find_claude_session_files(claude_home, cutoff, args.include_subagents)
     for mtime, path in session_files:
-        parsed = parse_claude_session(path, args.include_subagents)
+        parsed = parse_claude_session(path, args.include_subagents, args.full_transcripts)
         if parsed is None:
             continue
         meta, stats, entries, skills_used = parsed
