@@ -20,7 +20,7 @@ This gives you every skill in `skills/` and the output style in `output-styles/`
 | `skills/` | Skills, one folder each, with a `SKILL.md` | Yes |
 | `output-styles/` | The Simplified Technical English output style, for short, clear replies | Yes |
 | `global/` | Personal setup files. These are global instructions, Claude Code mods and a VS Code extension | No. See [Personal setup](#personal-setup) |
-| `docs/` | Notes on the limits of the bounty-hunter skill, and a map of how it works | No |
+| `docs/` | How the bounty-hunter skill works, and how it scores long conversations in chunks | No |
 | `.claude-plugin/` | The plugin and marketplace files that Claude Code reads | Not applicable |
 | `.vscode/` | Editor settings and recommended extensions for this repo | Not applicable |
 | `.github/workflows/` | A workflow, run by hand from the Actions tab, that tags the version in `.claude-plugin/plugin.json` and creates its GitHub release | Not applicable |
