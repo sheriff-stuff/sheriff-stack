@@ -26,7 +26,7 @@ Use the harness's user-question tool when available.
 
 When a current repository is available, ask **“Which conversations should I grade?”** with:
 
-1. **Conversations in this repository** — recommended.
+1. **Conversations in this repository, including its git worktrees** — recommended.
 2. **All conversations**.
 3. **Choose projects to analyze**.
 

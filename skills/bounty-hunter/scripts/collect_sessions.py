@@ -19,6 +19,7 @@ import subprocess
 import sys
 from collections import deque
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 
 MAX_MSG_CHARS = 1500
@@ -530,17 +531,33 @@ def render_transcript(meta, stats, skills_used, entries) -> str:
     return "\n".join(lines)
 
 
+@lru_cache(maxsize=None)
+def git_common_dir(path: Path):
+    """Return the .git directory shared by a checkout and all its worktrees, or None."""
+    if not path.is_dir():
+        return None
+    try:
+        res = subprocess.run(
+            ["git", "-C", str(path), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+            capture_output=True, text=True, timeout=10,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    if res.returncode != 0 or not res.stdout.strip():
+        return None
+    return Path(res.stdout.strip()).resolve()
+
+
 def session_matches_repo(cwd, repo: Path) -> bool:
     """True when a session's recorded cwd belongs to this repo.
 
-    Two ways to match:
-    1. cwd is inside the repo root (same-machine sessions).
-    2. cwd's trailing directory name equals the repo's name (git worktrees
-       such as <repo>/.claude/worktrees/<name>, and sessions imported from
-       another machine where the checkout path differs).
-    Basename matching can over-match if two different projects share a
-    directory name; acceptable for a report, and prefix matching alone
-    misses every worktree session.
+    Three ways to match:
+    1. cwd is inside the repo root.
+    2. cwd is in a git worktree of the same repository, wherever that
+       worktree is on disk.
+    3. cwd's trailing directory name equals the repo's name, for sessions
+       imported from another machine where the checkout path differs.
+       This can over-match when two projects share a directory name.
     """
     if not cwd:
         return False
@@ -550,6 +567,12 @@ def session_matches_repo(cwd, repo: Path) -> bool:
             return True
     except OSError:
         pass  # cwd from another machine may not exist locally
+    try:
+        common = git_common_dir(p.resolve())
+    except OSError:
+        common = None
+    if common is not None and common == git_common_dir(repo):
+        return True
     return p.name == repo.name or repo.name in p.parts
 
 

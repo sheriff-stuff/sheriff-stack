@@ -3,6 +3,7 @@
 
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -74,6 +75,21 @@ class SkillDiscoveryTests(unittest.TestCase):
             self.assertEqual(skills["alpha"]["scope"], "project")
             self.assertTrue(session_matches_repos(second / "src", [first, second]))
             self.assertFalse(session_matches_repos(root / "elsewhere", [first, second]))
+
+    def test_matches_sessions_in_a_worktree_outside_the_repo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "game-main"
+            worktree = root / "game-next"
+            other = root / "other"
+            git = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+            for path in (repo, other):
+                subprocess.run([*git, "init", "-q", str(path)], check=True)
+                subprocess.run([*git, "-C", str(path), "commit", "-q", "--allow-empty", "-m", "init"], check=True)
+            subprocess.run([*git, "-C", str(repo), "worktree", "add", "-q", "--detach", str(worktree)], check=True)
+
+            self.assertTrue(session_matches_repos(worktree, [repo.resolve()]))
+            self.assertFalse(session_matches_repos(other, [repo.resolve()]))
 
     def test_global_skills_need_the_flag(self):
         with tempfile.TemporaryDirectory() as tmp:
