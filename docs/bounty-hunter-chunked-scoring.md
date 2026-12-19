@@ -54,8 +54,10 @@ With `--full-transcripts`, the collector writes these files for each sampled ses
 
 ### Scoring
 
-1. **Chunk readers.** One local subagent for each chunk. It gets the chunk, the session's first prompt, the chunk's place in the session and the four rubrics. It writes notes for each rubric, with line numbers. It gives no scores, because one chunk can't be scored fairly alone.
-2. **Session scorers.** One local subagent for each session. It gets the chunk notes in order, the outline and the rubrics. It gives the scores. Where two chunk notes don't fit together, it opens the full transcript at their line numbers.
+1. **Chunk readers.** One local subagent for each chunk. It gets the chunk and the four rubrics, and the chunk header gives the session's first prompt and the chunk's place. It reads the whole chunk and returns notes for each rubric, under 2 KB, with line numbers. It gives no scores, because one chunk can't be scored fairly alone.
+2. **The main agent scores.** It reads every session's chunk notes in order and gives the scores. Where notes disagree, or a finding needs its exact moment, it opens the outline or the full transcript at the cited lines.
+
+The main agent scores, and not a scorer for each session, because each handoff loses detail. The main agent writes the findings across sessions, so it needs the detail of every session in its own context. At about 2.6 KB for each chunk, the notes of a 12-session run are about 140 KB.
 
 Steps 3 to 6 of `SKILL.md` don't change.
 
@@ -87,8 +89,19 @@ So a run has 64 chunk readers and 12 session scorers.
 - **Few assistant messages.** Build sessions write an assistant message only about every 15 KB. Four stretches with no user or assistant message are over 50 KB, and rule 8 cuts them before a tool call.
 - **50 KB is a guess.** The scorers in the test run read pieces of 25 to 45 KB in full. A bigger chunk means fewer subagents, but the reader may skim again.
 
+## Test results
+
+Two runs on the same 12 sessions of KingdomSlopMonster-main, 56 chunks:
+
+| | Scorer for each session in SKILL.md | Main agent scores |
+|---|---|---|
+| Readers that read at least 90% of their chunk | 64 of 66 | 53 of 53 |
+| All notes together | about 271 KB | about 141 KB |
+| Overall score | 0.84 | 0.85 |
+
+Both runs found the same three problems, all in the middle of the build sessions. In the first run, the main agent did not start the session scorers and scored the sessions itself. In the second run, the main agent rejected a finding that the chunk readers made: they called a planned hand-over between folders a broken rule.
+
 ## Open questions
 
-- **Chunk size:** test 50 KB on one build session, and check that the reader reads the whole chunk.
-- **Chunk notes:** decide what a chunk reader writes, so that the session scorer can join the notes.
-- **Cost:** a run reads about 2.6 MB through 76 subagents. Compare this with a start-and-end run before making it a recommended option.
+- **Repeat runs:** each version ran once. Run each more than once before comparing scores.
+- **Cost:** compare a full-conversations run with a start-and-end run before making it the recommended option.
