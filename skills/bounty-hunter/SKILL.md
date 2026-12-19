@@ -82,14 +82,19 @@ Read `$REPORT_DIR/inventory.json`. If `sessions_sampled` is 0, tell the user the
 
 ## Step 2: Score each sampled transcript
 
-Scoring is based on efficiency, code quality, procedure compliance, and verbosity for the sessions sampled. Process datasets of 50 transcripts or fewer in a single batch. For datasets with more than 50 transcripts, use parallel batches (20 transcripts per batch recommended). Score batches in the current local agent process, or delegate only to local child agents that keep transcript contents on the user's machine. Pass the following rubrics as context:
+Score each sampled session for efficiency, code quality, procedure compliance and verbosity, against these rubrics:
 
 - `$SKILL_ROOT/scorers/efficiency.md`
 - `$SKILL_ROOT/scorers/code-quality.md`
 - `$SKILL_ROOT/scorers/procedure-compliance.md`
 - `$SKILL_ROOT/scorers/verbosity.md`
 
-Instructions: For each transcript in `$REPORT_DIR/transcripts/`, read it and judge it against all four rubrics. For each scorer record: label, numeric score (from the rubric's label table), and a 1–3 sentence reason citing specifics from the transcript. Apply the code-quality scorer only where the transcript shows code changes; otherwise record `insufficient_evidence` and exclude that result from the code-quality average and failed-conversation filter.
+A long transcript is too big for one agent to read, so `inventory.json` gives each sampled session an `outline_path` and `chunk_paths`. Any child agent must be local, so transcript contents stay on the user's machine.
+
+1. **Chunk notes:** one local child agent for each chunk gets the chunk and the paths of the four rubrics. It reads all of the chunk and returns notes against each rubric, under 2 KB, with a line number for each point. It gives no scores, because one chunk can't be scored fairly alone.
+2. **Session scores:** read every session's chunk notes yourself, in order. With all the notes in your own context, you can connect patterns across sessions in Step 3. Where notes disagree, or a finding needs its exact moment, open the outline or the full transcript at the cited lines.
+
+For each scorer record: label, numeric score (from the rubric's label table), and a 1–3 sentence reason citing specifics from the transcript. Apply the code-quality scorer only where the transcript shows code changes; otherwise record `insufficient_evidence` and exclude that result from the code-quality average and failed-conversation filter.
 
 ## Step 3: Aggregate
 

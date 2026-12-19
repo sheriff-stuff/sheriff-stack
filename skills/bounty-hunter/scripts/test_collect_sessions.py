@@ -13,7 +13,10 @@ from collect_sessions import (
     detect_skills_from_entries,
     discover_skills,
     find_claude_session_files,
+    chunk_entries,
+    entry_start_lines,
     parse_claude_session,
+    render_transcript,
     session_matches_repos,
 )
 
@@ -386,7 +389,7 @@ class StreamingSessionReadTests(unittest.TestCase):
             self.assertEqual(parsed[3], ["late-skill"])
             self.assertIn(("assistant", "late claude message"), parsed[2])
 
-    def test_keeps_only_transcript_head_and_tail_while_parsing(self):
+    def test_keeps_every_entry_of_a_long_session(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "claude.jsonl"
             write_jsonl(path, [{
@@ -399,15 +402,73 @@ class StreamingSessionReadTests(unittest.TestCase):
                 },
             } for index in range(201)])
 
-            _, stats, entries, _ = parse_claude_session(path, False)
+            _, _, entries, _ = parse_claude_session(path, False)
+            rendered = render_transcript({"id": "claude-session"}, {
+                "user_turns": 0, "assistant_turns": 201, "tool_calls": 0,
+                "repeated_tool_calls": 0, "error_outputs": 0, "has_code_edits": False,
+            }, [], entries)
 
-            self.assertEqual(stats["assistant_turns"], 201)
-            self.assertEqual(len(entries), 141)
-            self.assertEqual(entries[0], ("assistant", "message-0"))
-            self.assertEqual(entries[99], ("assistant", "message-99"))
-            self.assertEqual(entries[100], ("note", "[... 61 entries omitted ...]"))
-            self.assertEqual(entries[101], ("assistant", "message-161"))
-            self.assertEqual(entries[-1], ("assistant", "message-200"))
+            self.assertEqual(len(entries), 201)
+            self.assertEqual(entries[150], ("assistant", "message-150"))
+            self.assertIn("message-150", rendered)
+            self.assertNotIn("omitted", rendered)
+
+
+
+def filler(role, kb):
+    """One entry of about kb KB when rendered."""
+    return (role, "x" * (kb * 1000 - len(role) - 5))
+
+
+class ChunkTests(unittest.TestCase):
+    def test_chunks_cover_every_entry_in_order_within_the_size_limit(self):
+        entries = [filler("tool:Bash", 1) if i % 2 else filler("output", 1) for i in range(300)]
+        chunks = chunk_entries(entries)
+        self.assertEqual(chunks[0][0], 0)
+        self.assertEqual(chunks[-1][1], len(entries))
+        for (_, end, _), (start, _, _) in zip(chunks, chunks[1:]):
+            self.assertEqual(end, start)
+        for start, end, _ in chunks:
+            self.assertLessEqual(sum(len(f"[{r}] {t}\n\n") for r, t in entries[start:end]), 50_000)
+
+    def test_cuts_at_a_strong_edge_past_20_kb_before_a_later_assistant_message(self):
+        entries = [filler("assistant", 1) for _ in range(10)]
+        entries += [filler("output", 1) for _ in range(20)]
+        entries += [("user", "a correction")]
+        entries += [filler("assistant", 1) for _ in range(60)]
+        start, end, _ = chunk_entries(entries)[1]
+        self.assertEqual(entries[start], ("user", "a correction"))
+        self.assertEqual(chunk_entries(entries)[1][2], "user message")
+
+    def test_ignores_a_strong_edge_under_20_kb(self):
+        entries = [filler("output", 1) for _ in range(5)]
+        entries += [("user", "early")]
+        entries += [filler("assistant", 1) for _ in range(80)]
+        cut = chunk_entries(entries)[0][1]
+        self.assertNotEqual(entries[cut], ("user", "early"))
+        self.assertEqual(entries[cut][0], "assistant")
+
+    def test_never_cuts_before_poll(self):
+        entries = []
+        for _ in range(40):
+            entries += [filler("tool:REPL", 1), filler("tool:Poll", 1)]
+        for start, _, _ in chunk_entries(entries)[1:]:
+            self.assertNotEqual(entries[start][0], "tool:Poll")
+
+    def test_never_cuts_before_poll_after_a_commit(self):
+        entries = [filler("output", 1) for _ in range(30)]
+        entries += [("tool:REPL", "git commit -m x"), ("output", "(dispatched #1)"), ("tool:Poll", "{}")]
+        entries += [filler("output", 1) for _ in range(40)]
+        for start, _, _ in chunk_entries(entries)[1:]:
+            self.assertNotEqual(entries[start][0], "tool:Poll")
+
+    def test_entry_lines_match_the_rendered_transcript(self):
+        entries = [("user", "a"), ("assistant", "b\nc"), ("output", "d")]
+        stats = {"user_turns": 1, "assistant_turns": 1, "tool_calls": 0,
+                 "repeated_tool_calls": 0, "error_outputs": 0, "has_code_edits": False}
+        rendered = render_transcript({"id": "s"}, stats, [], entries).split("\n")
+        for (role, text), line in zip(entries, entry_start_lines(entries)):
+            self.assertEqual(rendered[line - 1], f"[{role}] {text.splitlines()[0]}")
 
 
 if __name__ == "__main__":

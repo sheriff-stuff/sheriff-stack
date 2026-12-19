@@ -17,16 +17,12 @@ import os
 import re
 import subprocess
 import sys
-from collections import deque
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 
 MAX_MSG_CHARS = 1500
 MAX_TOOL_CHARS = 500
-MAX_TRANSCRIPT_ENTRIES = 160
-TRANSCRIPT_HEAD = 100
-TRANSCRIPT_TAIL = 40
 
 CODE_EDIT_HINTS = ("edit_file", "create_file", "str_replace", "write_file")
 CLAUDE_CODE_EDIT_TOOLS = {"Edit", "MultiEdit", "NotebookEdit", "Write"}
@@ -323,33 +319,6 @@ def iter_jsonl_records(path: Path):
     return records()
 
 
-class TranscriptBuffer:
-    """Keep complete short transcripts and a bounded head/tail for long ones."""
-
-    def __init__(self):
-        self._entries = []
-        self._tail = None
-        self._total = 0
-
-    def append(self, entry):
-        self._total += 1
-        if self._tail is None:
-            self._entries.append(entry)
-            if len(self._entries) > MAX_TRANSCRIPT_ENTRIES:
-                self._tail = deque(self._entries[-TRANSCRIPT_TAIL:], maxlen=TRANSCRIPT_TAIL)
-                self._entries = self._entries[:TRANSCRIPT_HEAD]
-        else:
-            self._tail.append(entry)
-
-    def finish(self):
-        if self._tail is None:
-            return self._entries
-        omitted = self._total - TRANSCRIPT_HEAD - TRANSCRIPT_TAIL
-        return self._entries + [
-            ("note", f"[... {omitted} entries omitted ...]")
-        ] + list(self._tail)
-
-
 def detect_skill_candidates(text: str):
     """Extract possible installed-skill names from one tool argument payload."""
     normalized = text.replace("\\", "/")
@@ -376,7 +345,7 @@ def parse_claude_session(path: Path, include_subagents: bool):
         "repeated_tool_calls": 0,
         "error_outputs": 0,
     }
-    entries = TranscriptBuffer()
+    entries = []
     seen_calls = {}
     seen_assistant_messages = set()
     used_tool_names = set()
@@ -492,7 +461,7 @@ def parse_claude_session(path: Path, include_subagents: bool):
         bool(used_tool_names & CLAUDE_CODE_EDIT_TOOLS)
         or has_code_edit_hint
     )
-    return meta, stats, entries.finish(), sorted(skills_used)
+    return meta, stats, entries, sorted(skills_used)
 
 
 def looks_injected(text: str) -> bool:
@@ -508,6 +477,134 @@ def looks_injected(text: str) -> bool:
 
 
 
+CHUNK_BYTES = 50_000
+STRONG_EDGE_MIN_BYTES = 20_000
+STRONG_EDGE_TIE_BYTES = 5_000
+TRANSCRIPT_HEADER_LINES = 8
+COMMIT_RE = re.compile(r"\bgit\b[^\n]{0,60}?\bcommit\b")
+COMPACTION_PREFIX = "This session is being continued"
+EDGE_NAMES = {1: "user message", 2: "compaction", 3: "after commit", 4: "Skill call"}
+
+
+def entry_block(role, text) -> str:
+    return f"[{role}] {text}\n\n"
+
+
+def strong_edge(entries, i):
+    """Strength of the edge before entry i (1 is strongest), or None."""
+    role, text = entries[i]
+    if role == "tool:Poll":
+        return None
+    if role == "user":
+        return 2 if text.startswith(COMPACTION_PREFIX) else 1
+    if (i >= 2 and entries[i - 1][0] == "output" and entries[i - 2][0].startswith("tool:")
+            and COMMIT_RE.search(entries[i - 2][1])):
+        return 3
+    if role == "tool:Skill":
+        return 4
+    return None
+
+
+def chunk_entries(entries):
+    """Cut entries into unbroken chunks of at most CHUNK_BYTES, at natural edges.
+
+A scorer skims a long transcript but reads a 50 KB chunk in full, so each
+chunk goes to its own reader. Each chunk should make sense alone. The cut:
+
+1. Never falls inside an entry.
+2. Falls at the last strong edge before CHUNK_BYTES. From strongest to
+   weakest: before a user message, before a compaction (the agent restarted
+   from a summary), after a commit (a piece of work is closed), before a
+   Skill call (a new phase starts). Strong edges less than
+   STRONG_EDGE_TIE_BYTES apart go to the stronger one.
+3. Counts a strong edge only from STRONG_EDGE_MIN_BYTES into the chunk.
+   An early commit would otherwise make a tiny chunk.
+4. Otherwise falls before the last assistant message, with no minimum: a
+   chunk that starts where the agent states its next step is worth being
+   small. Build sessions can go 300 KB without a strong edge.
+5. Otherwise falls before the last tool call, but never before a Poll,
+   which collects the output of the REPL call before it.
+
+Returns (start, end, reason) tuples, where end is exclusive and reason
+names the edge the chunk starts at.
+"""
+    pos = [0]
+    for role, text in entries:
+        pos.append(pos[-1] + len(entry_block(role, text).encode("utf-8")))
+    chunks = []
+    start, reason, n = 0, "session start", len(entries)
+    while start < n:
+        if pos[n] - pos[start] <= CHUNK_BYTES:
+            chunks.append((start, n, reason))
+            break
+        last = start + 1
+        while last + 1 <= n and pos[last + 1] - pos[start] <= CHUNK_BYTES:
+            last += 1
+        edges = range(start + 1, last + 1)
+        strong = [i for i in edges
+                  if pos[i] - pos[start] >= STRONG_EDGE_MIN_BYTES and strong_edge(entries, i)]
+        assistant = [i for i in edges if entries[i][0] == "assistant"]
+        tools = [i for i in edges if entries[i][0].startswith("tool:") and entries[i][0] != "tool:Poll"]
+        if strong:
+            near = [i for i in strong if pos[strong[-1]] - pos[i] < STRONG_EDGE_TIE_BYTES]
+            best = min(strong_edge(entries, i) for i in near)
+            cut = max(i for i in near if strong_edge(entries, i) == best)
+            next_reason = EDGE_NAMES[best]
+        elif assistant:
+            cut, next_reason = assistant[-1], "assistant message"
+        elif tools:
+            cut, next_reason = tools[-1], "tool call"
+        else:
+            cut = last
+            while cut > start + 1 and entries[cut][0] == "tool:Poll":
+                cut -= 1
+            next_reason = "size limit"
+        chunks.append((start, cut, reason))
+        start, reason = cut, next_reason
+    return chunks
+
+
+def entry_start_lines(entries):
+    """1-based line of each entry in the rendered transcript, plus the line after the last."""
+    lines, line = [], TRANSCRIPT_HEADER_LINES + 1
+    for role, text in entries:
+        lines.append(line)
+        line += entry_block(role, text).count("\n")
+    lines.append(line)
+    return lines
+
+
+def write_chunks(session_dir: Path, transcript_path: Path, sid, entries):
+    """Write outline.md and chunk-NN.md for one session; return their paths."""
+    session_dir.mkdir(parents=True, exist_ok=True)
+    lines = entry_start_lines(entries)
+    task = next((text for role, text in entries if role == "user"), "(none)")
+
+    outline = [f"# Outline of session {sid}", f"- full transcript: {transcript_path}", ""]
+    for i, (role, text) in enumerate(entries):
+        is_commit = role.startswith("tool:") and COMMIT_RE.search(text)
+        if role in ("user", "assistant") or role == "tool:Skill" or is_commit:
+            outline.append(f"L{lines[i]} {entry_block(role, text)}")
+    outline_path = session_dir / "outline.md"
+    outline_path.write_text("\n".join(outline), encoding="utf-8")
+
+    chunks = chunk_entries(entries)
+    paths = []
+    for k, (start, end, reason) in enumerate(chunks, 1):
+        header = [
+            f"# Session {sid}, chunk {k} of {len(chunks)}",
+            f"- full transcript: {transcript_path}, lines {lines[start]} to {lines[end] - 1}",
+            f"- starts at: {reason}",
+            f"- session task: {truncate(task, 500)}",
+            "",
+        ]
+        body = "".join(entry_block(role, text) for role, text in entries[start:end])
+        path = session_dir / f"chunk-{k:02d}.md"
+        path.write_text("\n".join(header) + "\n" + body, encoding="utf-8")
+        paths.append(str(path))
+    return str(outline_path), paths
+
+
 def render_transcript(meta, stats, skills_used, entries) -> str:
     lines = [
         f"# Session {meta.get('id')}",
@@ -521,11 +618,7 @@ def render_transcript(meta, stats, skills_used, entries) -> str:
         "## Condensed transcript",
         "",
     ]
-    shown = entries
-    if len(entries) > MAX_TRANSCRIPT_ENTRIES:
-        omitted = len(entries) - TRANSCRIPT_HEAD - TRANSCRIPT_TAIL
-        shown = entries[:TRANSCRIPT_HEAD] + [("note", f"[... {omitted} entries omitted ...]")] + entries[-TRANSCRIPT_TAIL:]
-    for role, text in shown:
+    for role, text in entries:
         lines.append(f"[{role}] {text}")
         lines.append("")
     return "\n".join(lines)
@@ -715,6 +808,9 @@ def main():
                 encoding="utf-8",
             )
             s["transcript_path"] = str(tpath)
+            s["outline_path"], s["chunk_paths"] = write_chunks(
+                transcripts_dir / sid, tpath, sid, s["_entries"]
+            )
         del s["_entries"]
 
     skill_usage = {name: 0 for name in skills}
