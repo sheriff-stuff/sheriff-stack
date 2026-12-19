@@ -504,11 +504,28 @@ def strong_edge(entries, i):
 
 
 def chunk_entries(entries):
-    """Cut entries into unbroken chunks, as docs/bounty-hunter-chunked-scoring.md describes.
+    """Cut entries into unbroken chunks of at most CHUNK_BYTES, at natural edges.
 
-    Returns (start, end, reason) tuples, where end is exclusive and reason
-    names the edge the chunk starts at.
-    """
+A scorer skims a long transcript but reads a 50 KB chunk in full, so each
+chunk goes to its own reader. Each chunk should make sense alone. The cut:
+
+1. Never falls inside an entry.
+2. Falls at the last strong edge before CHUNK_BYTES. From strongest to
+   weakest: before a user message, before a compaction (the agent restarted
+   from a summary), after a commit (a piece of work is closed), before a
+   Skill call (a new phase starts). Strong edges less than
+   STRONG_EDGE_TIE_BYTES apart go to the stronger one.
+3. Counts a strong edge only from STRONG_EDGE_MIN_BYTES into the chunk.
+   An early commit would otherwise make a tiny chunk.
+4. Otherwise falls before the last assistant message, with no minimum: a
+   chunk that starts where the agent states its next step is worth being
+   small. Build sessions can go 300 KB without a strong edge.
+5. Otherwise falls before the last tool call, but never before a Poll,
+   which collects the output of the REPL call before it.
+
+Returns (start, end, reason) tuples, where end is exclusive and reason
+names the edge the chunk starts at.
+"""
     pos = [0]
     for role, text in entries:
         pos.append(pos[-1] + len(entry_block(role, text).encode("utf-8")))
