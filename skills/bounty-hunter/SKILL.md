@@ -44,16 +44,7 @@ Then ask **“Which skills should I evaluate?”** with:
 1. **Project skills + global skills** — recommended.
 2. **Project skills only**.
 
-For an all-conversations run, “Project skills” means skills from local git repositories inferred from the conversations' working directories.
-
-### Ask how much of each conversation to read
-
-Then ask **“How much of each conversation should I read?”** with:
-
-1. **The start and end of long conversations** — recommended. Faster and cheaper.
-2. **Full conversations**. The middle of a long conversation is where most of its work happens. A run costs several times more.
-
-After these answers, proceed immediately.
+For an all-conversations run, “Project skills” means skills from local git repositories inferred from the conversations' working directories. After these answers, proceed immediately.
 
 Never write artifacts into the user's repo. Create one fresh, collision-free scratch directory per run and use it as `REPORT_DIR` for every artifact:
 
@@ -69,14 +60,12 @@ Build the collector arguments from the startup answers:
 - All conversations: `--all-conversations`.
 - Project and global skills: add `--include-global-skills`.
 - Project skills only: do not add `--include-global-skills`.
-- Full conversations: add `--full-transcripts`.
 
 ```bash
 python3 "$SKILL_ROOT/scripts/collect_sessions.py" \
   --out "$REPORT_DIR" \
   <conversation-scope arguments> \
-  <skill-scope arguments> \
-  <transcript-length argument>
+  <skill-scope arguments>
 ```
 
 Useful flags:
@@ -88,25 +77,24 @@ Useful flags:
 - `--max-sessions N` — cap on sampled sessions (default 12).
 - `--skills-dir PATH` — nonstandard skill locations.
 - `--include-subagents` — include child or sidechain sessions.
-- `--full-transcripts` — keep the middle of long sessions, and write each sampled session as an outline and chunks; by default only the first 100 and last 40 entries are kept.
 
 Read `$REPORT_DIR/inventory.json`. If `sessions_sampled` is 0, tell the user there is nothing recent to score in the selected conversation scope (suggest raising `--days` or choosing different projects) and stop. If `skills_found` is 0, continue — the report becomes a case for creating skills, and `skill_coverage` is 0.
 
 ## Step 2: Score each sampled transcript
 
-Scoring is based on efficiency, code quality, procedure compliance, and verbosity for the sessions sampled. Process datasets of 50 transcripts or fewer in a single batch. For datasets with more than 50 transcripts, use parallel batches (20 transcripts per batch recommended). Score batches in the current local agent process, or delegate only to local child agents that keep transcript contents on the user's machine. Pass the following rubrics as context:
+Score each sampled session for efficiency, code quality, procedure compliance and verbosity, against these rubrics:
 
 - `$SKILL_ROOT/scorers/efficiency.md`
 - `$SKILL_ROOT/scorers/code-quality.md`
 - `$SKILL_ROOT/scorers/procedure-compliance.md`
 - `$SKILL_ROOT/scorers/verbosity.md`
 
-Instructions: For each transcript in `$REPORT_DIR/transcripts/`, read it and judge it against all four rubrics. For each scorer record: label, numeric score (from the rubric's label table), and a 1–3 sentence reason citing specifics from the transcript. Apply the code-quality scorer only where the transcript shows code changes; otherwise record `insufficient_evidence` and exclude that result from the code-quality average and failed-conversation filter.
-
-With full conversations, these passes replace the batches and the reading above. A long transcript is too big for one agent to read, so `inventory.json` gives each sampled session an `outline_path` and `chunk_paths`.
+A long transcript is too big for one agent to read, so `inventory.json` gives each sampled session an `outline_path` and `chunk_paths`. Keep transcript contents on the user's machine: use only local child agents.
 
 1. **Chunk notes:** one local child agent for each chunk reads all of it and returns notes against each rubric, under 2 KB, with a line number for each point. It gives no scores, because one chunk can't be scored fairly alone.
-2. **Session scores:** read every session's chunk notes yourself, in order, and record the scores above. With all the notes in your own context, you can connect patterns across sessions in Step 3. Where notes disagree, or a finding needs its exact moment, open the outline or the full transcript at the cited lines.
+2. **Session scores:** read every session's chunk notes yourself, in order. With all the notes in your own context, you can connect patterns across sessions in Step 3. Where notes disagree, or a finding needs its exact moment, open the outline or the full transcript at the cited lines.
+
+For each scorer record: label, numeric score (from the rubric's label table), and a 1–3 sentence reason citing specifics from the transcript. Apply the code-quality scorer only where the transcript shows code changes; otherwise record `insufficient_evidence` and exclude that result from the code-quality average and failed-conversation filter.
 
 ## Step 3: Aggregate
 

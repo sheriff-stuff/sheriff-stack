@@ -2,9 +2,9 @@
 
 ## The problem
 
-The `--full-transcripts` option keeps every entry of a session, but the scorers still don't read all of it.
+Keeping every entry of a session is not enough: a scorer doesn't read all of a long transcript.
 
-In a test run on KingdomSlopMonster-main with full conversations, each scorer loaded its transcript into a script variable. For a long transcript, it then read only the user and assistant messages and a search for errors:
+In a test run on KingdomSlopMonster-main with full transcripts, each scorer loaded its transcript into a script variable. For a long transcript, it then read only the user and assistant messages and a search for errors:
 
 | Session | Transcript | Text the scorer read, rubrics included |
 |---|---|---|
@@ -46,7 +46,7 @@ Rules 7 and 8 are needed for build sessions. Their strong edges can be far apart
 
 ### Files
 
-With `--full-transcripts`, the collector writes these files for each sampled session:
+The collector writes these files for each sampled session:
 
 - `transcripts/<id>.md`: the full transcript, with line numbers that every other file refers to.
 - `transcripts/<id>/outline.md`: every user message, assistant message, Skill call and commit, with its line number, and no tool calls. This gives the order of the whole session.
@@ -104,4 +104,3 @@ Both runs found the same three problems, all in the middle of the build sessions
 ## Open questions
 
 - **Repeat runs:** each version ran once. Run each more than once before comparing scores.
-- **Cost:** compare a full-conversations run with a start-and-end run before making it the recommended option.

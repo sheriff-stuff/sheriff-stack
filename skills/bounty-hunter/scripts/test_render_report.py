@@ -24,15 +24,8 @@ class ReportRendererTests(unittest.TestCase):
         self.assertIn("Choose projects to analyze", skill_text)
         self.assertIn("Project skills + global skills", skill_text)
         self.assertIn("Project skills only", skill_text)
-        self.assertIn(
-            "Process datasets of 50 transcripts or fewer in a single batch",
-            skill_text,
-        )
-        self.assertIn(
-            "For datasets with more than 50 transcripts, use parallel batches "
-            "(20 transcripts per batch recommended)",
-            skill_text,
-        )
+        self.assertIn("chunk_paths", skill_text)
+        self.assertIn("one local child agent for each chunk", skill_text)
 
     def test_skill_scores_verbosity_and_procedure_compliance(self):
         skill_root = Path(__file__).resolve().parent.parent

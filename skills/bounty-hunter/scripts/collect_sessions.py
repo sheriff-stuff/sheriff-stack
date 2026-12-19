@@ -17,16 +17,12 @@ import os
 import re
 import subprocess
 import sys
-from collections import deque
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 
 MAX_MSG_CHARS = 1500
 MAX_TOOL_CHARS = 500
-MAX_TRANSCRIPT_ENTRIES = 160
-TRANSCRIPT_HEAD = 100
-TRANSCRIPT_TAIL = 40
 
 CODE_EDIT_HINTS = ("edit_file", "create_file", "str_replace", "write_file")
 CLAUDE_CODE_EDIT_TOOLS = {"Edit", "MultiEdit", "NotebookEdit", "Write"}
@@ -58,8 +54,6 @@ def parse_args():
     p.add_argument("--no-skill", type=int, default=4, help="max sampled sessions that used no skill")
     p.add_argument("--skills-dir", action="append", default=[], help="extra skills directory to scan (repeatable)")
     p.add_argument("--include-subagents", action="store_true", help="include subagent sessions")
-    p.add_argument("--full-transcripts", action="store_true",
-                   help="keep every entry of a long session, and write an outline and chunks of it")
     p.add_argument("--out", default="./bounty-hunter-report")
     return p.parse_args()
 
@@ -325,36 +319,6 @@ def iter_jsonl_records(path: Path):
     return records()
 
 
-class TranscriptBuffer:
-    """Keep complete short transcripts and a bounded head/tail for long ones."""
-
-    def __init__(self, keep_all=False):
-        self._entries = []
-        self._tail = None
-        self._total = 0
-        self._keep_all = keep_all
-
-    def append(self, entry):
-        self._total += 1
-        if self._keep_all:
-            self._entries.append(entry)
-        elif self._tail is None:
-            self._entries.append(entry)
-            if len(self._entries) > MAX_TRANSCRIPT_ENTRIES:
-                self._tail = deque(self._entries[-TRANSCRIPT_TAIL:], maxlen=TRANSCRIPT_TAIL)
-                self._entries = self._entries[:TRANSCRIPT_HEAD]
-        else:
-            self._tail.append(entry)
-
-    def finish(self):
-        if self._tail is None:
-            return self._entries
-        omitted = self._total - TRANSCRIPT_HEAD - TRANSCRIPT_TAIL
-        return self._entries + [
-            ("note", f"[... {omitted} entries omitted ...]")
-        ] + list(self._tail)
-
-
 def detect_skill_candidates(text: str):
     """Extract possible installed-skill names from one tool argument payload."""
     normalized = text.replace("\\", "/")
@@ -366,7 +330,7 @@ def detect_skill_candidates(text: str):
     return candidates
 
 
-def parse_claude_session(path: Path, include_subagents: bool, full_transcript: bool = False):
+def parse_claude_session(path: Path, include_subagents: bool):
     """Normalize one Claude Code JSONL session to the shared transcript shape."""
     try:
         records = iter_jsonl_records(path)
@@ -381,7 +345,7 @@ def parse_claude_session(path: Path, include_subagents: bool, full_transcript: b
         "repeated_tool_calls": 0,
         "error_outputs": 0,
     }
-    entries = TranscriptBuffer(keep_all=full_transcript)
+    entries = []
     seen_calls = {}
     seen_assistant_messages = set()
     used_tool_names = set()
@@ -497,7 +461,7 @@ def parse_claude_session(path: Path, include_subagents: bool, full_transcript: b
         bool(used_tool_names & CLAUDE_CODE_EDIT_TOOLS)
         or has_code_edit_hint
     )
-    return meta, stats, entries.finish(), sorted(skills_used)
+    return meta, stats, entries, sorted(skills_used)
 
 
 def looks_injected(text: str) -> bool:
@@ -763,7 +727,7 @@ def main():
     in_scope_count = 0
     session_files = find_claude_session_files(claude_home, cutoff, args.include_subagents)
     for mtime, path in session_files:
-        parsed = parse_claude_session(path, args.include_subagents, args.full_transcripts)
+        parsed = parse_claude_session(path, args.include_subagents)
         if parsed is None:
             continue
         meta, stats, entries, skills_used = parsed
@@ -822,10 +786,9 @@ def main():
                 encoding="utf-8",
             )
             s["transcript_path"] = str(tpath)
-            if args.full_transcripts:
-                s["outline_path"], s["chunk_paths"] = write_chunks(
-                    transcripts_dir / sid, tpath, sid, s["_entries"]
-                )
+            s["outline_path"], s["chunk_paths"] = write_chunks(
+                transcripts_dir / sid, tpath, sid, s["_entries"]
+            )
         del s["_entries"]
 
     skill_usage = {name: 0 for name in skills}

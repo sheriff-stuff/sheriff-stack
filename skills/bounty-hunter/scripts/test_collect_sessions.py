@@ -389,7 +389,7 @@ class StreamingSessionReadTests(unittest.TestCase):
             self.assertEqual(parsed[3], ["late-skill"])
             self.assertIn(("assistant", "late claude message"), parsed[2])
 
-    def test_keeps_only_transcript_head_and_tail_while_parsing(self):
+    def test_keeps_every_entry_of_a_long_session(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "claude.jsonl"
             write_jsonl(path, [{
@@ -402,31 +402,7 @@ class StreamingSessionReadTests(unittest.TestCase):
                 },
             } for index in range(201)])
 
-            _, stats, entries, _ = parse_claude_session(path, False)
-
-            self.assertEqual(stats["assistant_turns"], 201)
-            self.assertEqual(len(entries), 141)
-            self.assertEqual(entries[0], ("assistant", "message-0"))
-            self.assertEqual(entries[99], ("assistant", "message-99"))
-            self.assertEqual(entries[100], ("note", "[... 61 entries omitted ...]"))
-            self.assertEqual(entries[101], ("assistant", "message-161"))
-            self.assertEqual(entries[-1], ("assistant", "message-200"))
-
-
-    def test_keeps_every_entry_with_full_transcript(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "claude.jsonl"
-            write_jsonl(path, [{
-                "type": "assistant",
-                "sessionId": "claude-session",
-                "message": {
-                    "id": f"message-{index}",
-                    "role": "assistant",
-                    "content": [{"type": "text", "text": f"message-{index}"}],
-                },
-            } for index in range(201)])
-
-            _, _, entries, _ = parse_claude_session(path, False, full_transcript=True)
+            _, _, entries, _ = parse_claude_session(path, False)
             rendered = render_transcript({"id": "claude-session"}, {
                 "user_turns": 0, "assistant_turns": 201, "tool_calls": 0,
                 "repeated_tool_calls": 0, "error_outputs": 0, "has_code_edits": False,
