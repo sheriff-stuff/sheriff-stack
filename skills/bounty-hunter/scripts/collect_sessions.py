@@ -493,6 +493,8 @@ def entry_block(role, text) -> str:
 def strong_edge(entries, i):
     """Strength of the edge before entry i (1 is strongest), or None."""
     role, text = entries[i]
+    if role == "tool:Poll":
+        return None
     if role == "user":
         return 2 if text.startswith(COMPACTION_PREFIX) else 1
     if (i >= 2 and entries[i - 1][0] == "output" and entries[i - 2][0].startswith("tool:")
@@ -553,7 +555,10 @@ names the edge the chunk starts at.
         elif tools:
             cut, next_reason = tools[-1], "tool call"
         else:
-            cut, next_reason = last, "size limit"
+            cut = last
+            while cut > start + 1 and entries[cut][0] == "tool:Poll":
+                cut -= 1
+            next_reason = "size limit"
         chunks.append((start, cut, reason))
         start, reason = cut, next_reason
     return chunks

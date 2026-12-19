@@ -251,7 +251,7 @@ const average = (k) => { const v = CHATS.map((c) => c[k]).filter((x) => x != nul
 
 const FILES = [
   { name: 'inventory.json', desc: 'skills and chats found', step: 1 },
-  { name: 'transcripts/', desc: 'one short file per chat', step: 1 },
+  { name: 'transcripts/', desc: 'each full chat, its outline and its chunks', step: 1 },
   { name: 'proposed/', desc: 'edited copies of skills', step: 4 },
   { name: 'report.json', desc: 'scores, findings, fixes', step: 5 },
   { name: 'report.html', desc: 'the page you open', step: 5 },
@@ -267,12 +267,12 @@ const STEPS = [
       ['Reads', 'Claude Code chat history, **last 45 days**.'],
       ['Keeps', '**Up to 12 chats.** Max 3 per skill. Max 4 with no skill.'],
       ['Stops if', 'It finds **0 chats**.'],
-      ['Limit', 'Long chats lose their **middle**.', true],
+      ['Cuts', 'Each chat into **chunks** of up to **50 KB**, at natural edges.'],
       ['Limit', 'A skill counts as used when it is only **named**.', true],
     ] },
   { name: 'Score', who: 'agent', rows: [
-      ['Reads', 'Each transcript, against **4 rubrics**.'],
-      ['Gives', 'Per rubric: a **label**, a **number**, a **reason**.'],
+      ['Reads', '**One subagent per chunk** writes notes against **4 rubrics**.'],
+      ['Gives', 'The agent reads **all the notes**. Per rubric: a **label**, a **number**, a **reason**.'],
     ], extra: (box) => { scorers(box); chatGrid(box); } },
   { name: 'Add up', who: 'agent', rows: [
       ['Grade', '**Average** each score. Curve it. Weight it.'],

@@ -455,6 +455,13 @@ class ChunkTests(unittest.TestCase):
         for start, _, _ in chunk_entries(entries)[1:]:
             self.assertNotEqual(entries[start][0], "tool:Poll")
 
+    def test_never_cuts_before_poll_after_a_commit(self):
+        entries = [filler("output", 1) for _ in range(30)]
+        entries += [("tool:REPL", "git commit -m x"), ("output", "(dispatched #1)"), ("tool:Poll", "{}")]
+        entries += [filler("output", 1) for _ in range(40)]
+        for start, _, _ in chunk_entries(entries)[1:]:
+            self.assertNotEqual(entries[start][0], "tool:Poll")
+
     def test_entry_lines_match_the_rendered_transcript(self):
         entries = [("user", "a"), ("assistant", "b\nc"), ("output", "d")]
         stats = {"user_turns": 1, "assistant_turns": 1, "tool_calls": 0,
