@@ -37,6 +37,7 @@ This gives you every skill in `skills/` and the output style in `output-styles/`
 | `why` | Explains why code is the way it is, with sources |
 | `teach` | Runs `how` and `why` and joins them into one explanation |
 | `skill-trail` | Draws a skill as a page you can click through |
+| `youtube-transcript` | Extracts the transcript of a YouTube video |
 | `unslop` | Removes AI-sounding phrases from writing |
 | `wtf` | Asks the agent why it made its last choice |
 
