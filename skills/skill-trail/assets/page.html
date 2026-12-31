@@ -399,7 +399,8 @@ window.addEventListener('error', function (e) { TRAIL.errors.push(e.message); })
     current = Math.max(0, Math.min(parts.length - 1, i));
     hideTip();
     renderStrip(); renderDetail();
-    history.replaceState(null, '', '#part=' + current);
+    // A sandboxed viewer, such as the Claude app, refuses this. The page works without it.
+    try { history.replaceState(null, '', '#part=' + current); } catch (e) {}
   }
 
   document.addEventListener('keydown', function (e) {
