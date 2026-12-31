@@ -31,6 +31,7 @@ This gives you every skill in `skills/` and the output style in `output-styles/`
 | --- | --- |
 | `bounty-hunter` | Grades your skills from real conversations and drafts fixes |
 | `bro` | Restates the last message in plain words |
+| `correct` | Finds mistakes agents repeat in a repo and makes each one impossible |
 | `grill-me` and `grilling` | Asks hard questions to test a plan |
 | `handoff` | Turns the conversation into a document another agent can pick up |
 | `how` | Explains how code works and where things belong |
