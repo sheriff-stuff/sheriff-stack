@@ -1,0 +1,31 @@
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: bounty-hunter
+        working-directory: skills/bounty-hunter/scripts
+        run: python -m unittest -v
+      - name: skill-trail
+        if: always()
+        run: node --test skills/skill-trail/scripts/page.test.mjs
+      - name: Install Claude Code to test the mods
+        if: always()
+        run: npm install --global @anthropic-ai/claude-code@2.1.358
+      - name: bold-colour
+        if: always()
+        run: claude plugin test global/mods/bold-colour
+      - name: path-links
+        if: always()
+        run: claude plugin test global/mods/path-links

@@ -1,9 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
-// One calm colour for bold terms: a soft gold, which stands out on a blue
-// background without looking like an error or a warning.
-const GOLD = '#FFD75F'
+const BOLD_COLOUR = '#FFD75F'
 
 const isOff = atom({ plugin: 'bold-colour', key: 'isOff' } as const, false)
 
@@ -18,10 +16,11 @@ export type Segment =
   | { kind: 'blank' }
   | { kind: 'line'; marker: string; isHeading: boolean; parts: Part[] }
 
-// A line this mod draws itself: it has a bold term outside code, and is not a
-// table row or a quote, which Markdown draws better.
-function hasBold(line: string): boolean {
-  if (/^\s*[|>]/.test(line)) return false
+function isTableRowOrQuote(line: string): boolean {
+  return /^\s*[|>]/.test(line)
+}
+
+function hasBoldOutsideCode(line: string): boolean {
   return BOLD.test(line.replace(/`[^`\n]+`/g, ''))
 }
 
@@ -48,7 +47,7 @@ export function segments(text: string): Segment[] {
   }
   for (const line of text.split('\n')) {
     if (/^\s*(```|~~~)/.test(line)) inFence = !inFence
-    if (inFence || /^\s*(```|~~~)/.test(line) || !hasBold(line)) {
+    if (inFence || /^\s*(```|~~~)/.test(line) || isTableRowOrQuote(line) || !hasBoldOutsideCode(line)) {
       if (!inFence && line.trim() === '') {
         flush()
         out.push({ kind: 'blank' })
@@ -89,7 +88,7 @@ export const register: Register = (on) => {
 
     const { Box, Text, Markdown, Link } = $.ui.resolve(e)
     const drawPart = (p: Part, i: number) => {
-      const color = p.isBold ? GOLD : p.kind === 'code' ? 'permission' : undefined
+      const color = p.isBold ? BOLD_COLOUR : p.kind === 'code' ? 'permission' : undefined
       const text = <Text key={`p${i}`} bold={p.isBold} color={color}>{p.text}</Text>
       if (p.kind === 'link') return <Link key={`p${i}`} href={p.href ?? ''}>{text}</Link>
       return text
