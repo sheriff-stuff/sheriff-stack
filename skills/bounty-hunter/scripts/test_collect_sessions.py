@@ -448,6 +448,73 @@ class ChunkTests(unittest.TestCase):
         self.assertNotEqual(entries[cut], ("user", "early"))
         self.assertEqual(entries[cut][0], "assistant")
 
+    def test_counts_a_strong_edge_at_exactly_20_kb(self):
+        entries = [filler("output", 20), ("user", "on time"), *[filler("output", 1)] * 60]
+        self.assertEqual(chunk_entries(entries)[1][::2], (1, "user message"))
+
+    def test_names_the_edge_each_chunk_starts_at(self):
+        compaction = ("user", "This session is being continued from a previous conversation")
+        commit = [("tool:Bash", "git commit -m x"), ("output", "done")]
+        cases = [
+            ("user message", [("user", "next task")], 30),
+            ("compaction", [compaction], 30),
+            ("after commit", [*commit, filler("output", 1)], 32),
+            ("Skill call", [("tool:Skill", "{}")], 30),
+            ("assistant message", [("assistant", "next step")], 30),
+            ("tool call", [("tool:Bash", "ls")], 30),
+            ("size limit", [], 50),
+        ]
+        for reason, edge, expected_start in cases:
+            with self.subTest(reason):
+                entries = [*[filler("output", 1)] * 30, *edge, *[filler("output", 1)] * 40]
+                start, _, actual_reason = chunk_entries(entries)[1]
+                self.assertEqual((start, actual_reason), (expected_start, reason))
+
+    def test_strong_edges_close_together_go_to_the_stronger_one(self):
+        edges_strongest_first = [
+            [("user", "next task")],
+            [("user", "This session is being continued from a previous conversation")],
+            [("tool:Bash", "git commit -m x"), ("output", "done"), filler("output", 1)],
+            [("tool:Skill", "{}")],
+        ]
+        reasons = ["user message", "compaction", "after commit", "Skill call"]
+        for i, stronger in enumerate(reasons[:-1]):
+            for order in ([i, i + 1], [i + 1, i]):
+                with self.subTest(stronger=stronger, order=order):
+                    first, second = (edges_strongest_first[k] for k in order)
+                    entries = [*[filler("output", 1)] * 30, *first, filler("output", 1),
+                               *second, *[filler("output", 1)] * 40]
+                    self.assertEqual(chunk_entries(entries)[1][2], stronger)
+
+    def test_strong_edges_5_kb_apart_go_to_the_later_one(self):
+        entries = [filler("output", 30), filler("user", 5), ("tool:Skill", "{}"), *[filler("output", 1)] * 40]
+        self.assertEqual(chunk_entries(entries)[1][::2], (2, "Skill call"))
+
+    def test_equally_strong_edges_close_together_go_to_the_later_one(self):
+        entries = [filler("output", 30), filler("user", 1), ("user", "second"), *[filler("output", 1)] * 40]
+        self.assertEqual(chunk_entries(entries)[1][0], 2)
+
+    def test_cuts_before_the_last_assistant_message_even_when_a_tool_call_is_later(self):
+        entries = [filler("output", 10), ("assistant", "first"), filler("output", 10), ("assistant", "last"),
+                   ("tool:Bash", "ls"), *[filler("output", 1)] * 40]
+        self.assertEqual(chunk_entries(entries)[1][::2], (3, "assistant message"))
+
+    def test_cuts_before_the_last_tool_call(self):
+        entries = [filler("output", 10), ("tool:Bash", "first"), filler("output", 10), ("tool:Bash", "last"),
+                   *[filler("output", 1)] * 40]
+        self.assertEqual(chunk_entries(entries)[1][::2], (3, "tool call"))
+
+    def test_size_limit_cut_moves_back_from_poll(self):
+        entries = [filler("output", 48), ("output", "(dispatched #1)"),
+                   *[filler("tool:Poll", 1)] * 3, *[filler("output", 1)] * 40]
+        self.assertEqual(chunk_entries(entries)[1][::2], (1, "size limit"))
+
+    def test_an_entry_over_the_limit_gets_its_own_chunk(self):
+        entries = [("user", "task"), filler("output", 60), ("assistant", "next step")]
+        self.assertEqual(chunk_entries(entries), [
+            (0, 1, "session start"), (1, 2, "size limit"), (2, 3, "assistant message"),
+        ])
+
     def test_never_cuts_before_poll(self):
         entries = []
         for _ in range(40):
