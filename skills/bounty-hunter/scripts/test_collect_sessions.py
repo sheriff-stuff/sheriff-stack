@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 from collect_sessions import (
     detect_skills_from_entries,
@@ -93,6 +94,43 @@ class SkillDiscoveryTests(unittest.TestCase):
 
             self.assertTrue(session_matches_repos(worktree, [repo.resolve()]))
             self.assertFalse(session_matches_repos(other, [repo.resolve()]))
+
+    def test_matches_a_session_recorded_through_a_link_into_the_repo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            repo = root / "game"
+            (repo / "src").mkdir(parents=True)
+            try:
+                (root / "shortcut").symlink_to(repo, target_is_directory=True)
+            except OSError as error:
+                self.skipTest(f"cannot create symlinks: {error}")
+
+            self.assertTrue(session_matches_repos(root / "shortcut" / "src", [repo]))
+
+    def test_matches_sessions_from_another_machine_by_folder_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp).resolve() / "game"
+            repo.mkdir()
+            for cwd, expected in (
+                ("/imported/me/game", True),
+                ("/imported/me/game/src/ui", True),
+                ("/imported/me/game-tools", False),
+                ("/imported/me/other", False),
+                ("", False),
+                (None, False),
+            ):
+                with self.subTest(cwd=cwd):
+                    self.assertEqual(session_matches_repos(cwd, [repo]), expected)
+
+    def test_compares_folder_names_when_the_session_path_cannot_be_resolved(self):
+        with patch.object(Path, "resolve", side_effect=OSError("unreachable drive")):
+            self.assertTrue(session_matches_repos("/offline/game/src", [Path("/work/game")]))
+            self.assertFalse(session_matches_repos("/offline/other", [Path("/work/game")]))
+
+    def test_compares_folder_names_when_the_session_folder_cannot_be_read(self):
+        with patch.object(Path, "is_dir", side_effect=PermissionError("access denied")):
+            self.assertTrue(session_matches_repos("/locked/game/src", [Path("/work/game")]))
+            self.assertFalse(session_matches_repos("/locked/other", [Path("/work/game")]))
 
     def test_global_skills_need_the_flag(self):
         with tempfile.TemporaryDirectory() as tmp:

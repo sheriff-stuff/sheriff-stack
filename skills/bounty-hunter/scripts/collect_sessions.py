@@ -627,18 +627,18 @@ def render_transcript(meta, stats, skills_used, entries) -> str:
 @lru_cache(maxsize=None)
 def git_common_dir(path: Path):
     """Return the .git directory shared by a checkout and all its worktrees, or None."""
-    if not path.is_dir():
-        return None
     try:
+        if not path.is_dir():
+            return None
         res = subprocess.run(
             ["git", "-C", str(path), "rev-parse", "--path-format=absolute", "--git-common-dir"],
             capture_output=True, text=True, timeout=10,
         )
+        if res.returncode != 0 or not res.stdout.strip():
+            return None
+        return Path(res.stdout.strip()).resolve()
     except (subprocess.TimeoutExpired, OSError):
         return None
-    if res.returncode != 0 or not res.stdout.strip():
-        return None
-    return Path(res.stdout.strip()).resolve()
 
 
 def resolve_or_none(path: Path):
