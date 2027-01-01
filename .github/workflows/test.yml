@@ -10,15 +10,13 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     timeout-minutes: 10
-    env:
-      BROWSER_PATH: /usr/bin/google-chrome
     steps:
       - uses: actions/checkout@v5
       - name: bounty-hunter
         working-directory: skills/bounty-hunter/scripts
-        run: python3 -m unittest -v
+        run: python -m unittest -v
       - name: skill-trail
         if: always()
         run: node --test skills/skill-trail/scripts/page.test.mjs
