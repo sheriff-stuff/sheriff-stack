@@ -1,6 +1,6 @@
 {
   "name": "sheriff-stack",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Sheriff's skills, subagents and output styles for Claude Code.",
   "author": {
     "name": "Sheriff"

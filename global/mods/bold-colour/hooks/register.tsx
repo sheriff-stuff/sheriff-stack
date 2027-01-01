@@ -7,13 +7,11 @@ const GOLD = '#FFD75F'
 
 const isOff = atom({ plugin: 'bold-colour', key: 'isOff' } as const, false)
 
-// Inline parts of a line: code spans, bold terms and links. Anything else is plain text.
 const INLINE = /(`[^`\n]+`|\*\*(?=\S)[^\n]+?(?<=\S)\*\*|\[[^\]\n]+\]\([^)\s]+\))/
 const BOLD = /\*\*(?=\S)[^\n]+?(?<=\S)\*\*/
 const LIST = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/
 const HEADING = /^#{1,6}\s+(.*)$/
 
-// `isBold` marks a part inside a bold term, so a bold link or bold code is coloured too.
 export type Part = { kind: 'text' | 'code' | 'link'; text: string; href?: string; isBold?: boolean }
 export type Segment =
   | { kind: 'markdown'; text: string }
@@ -40,8 +38,6 @@ export function parts(text: string, isBold = false): Part[] {
     })
 }
 
-// Splits a reply into Markdown runs, blank lines, and lines with bold terms.
-// Lines inside a code fence always stay Markdown.
 export function segments(text: string): Segment[] {
   const out: Segment[] = []
   let run: string[] = []
@@ -67,7 +63,6 @@ export function segments(text: string): Segment[] {
     else out.push({ kind: 'line', marker: '', isHeading: false, parts: parts(line) })
   }
   flush()
-  // Drop blank lines at the start and end, and runs of more than one.
   return out.filter((s, i) => s.kind !== 'blank' || (i > 0 && i < out.length - 1 && out[i - 1]?.kind !== 'blank'))
 }
 
@@ -94,7 +89,6 @@ export const register: Register = (on) => {
 
     const { Box, Text, Markdown, Link } = $.ui.resolve(e)
     const drawPart = (p: Part, i: number) => {
-      // A bold part is gold whatever its kind; code that isn't bold keeps the code colour.
       const color = p.isBold ? GOLD : p.kind === 'code' ? 'permission' : undefined
       const text = <Text key={`p${i}`} bold={p.isBold} color={color}>{p.text}</Text>
       if (p.kind === 'link') return <Link key={`p${i}`} href={p.href ?? ''}>{text}</Link>

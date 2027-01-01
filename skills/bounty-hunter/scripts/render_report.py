@@ -31,8 +31,7 @@ DIFFS_BUNDLE_PATH = (
     Path(__file__).resolve().parent.parent / "assets" / "pierre-diffs.js"
 )
 
-# Collapsed height of a diff before the "show more" toggle takes over.
-DIFF_CLAMP_PX = 320
+COLLAPSED_DIFF_HEIGHT_PX = 320
 
 
 def grade_for(score: float) -> str:
@@ -102,13 +101,8 @@ def embedded_diffs_script() -> str:
     return re.sub(r"</script", r"<\\/script", bundle, flags=re.IGNORECASE)
 
 
-# Attribution shown only in the exported share image.
 SHARE_STAMP_NAME = "Get your report with /bounty-hunter"
 
-# Design tokens:
-# white ground with a dot grid, Matter-Mono-ish monospace, #2a1eff accent,
-# hairline rgba(13,10,61) rules, square corners, lowercase labels,
-# uppercase wide-tracked meta bars.
 PAGE_CSS = """
 * { box-sizing: border-box; }
 body {
@@ -254,7 +248,7 @@ def render_page(r) -> str:
     return f"""<!DOCTYPE html><html><head><meta charset="utf-8">
 <meta name="color-scheme" content="light dark">
 <title>{esc(r.get('title', 'Agent Skill Report'))}</title>
-<style>{PAGE_CSS.replace('__CLAMP__', str(DIFF_CLAMP_PX))}</style></head><body>
+<style>{PAGE_CSS.replace('__CLAMP__', str(COLLAPSED_DIFF_HEIGHT_PX))}</style></head><body>
 <div class="tag">bounty-hunter</div>
 <div class="row title-row">
   <h1>{esc(r.get('title', 'Agent Skill Report'))}</h1>
@@ -275,13 +269,11 @@ def render_page(r) -> str:
 
 
 def page_script(card_data: str) -> str:
-    """Diff collapsing plus a canvas-drawn 1200x675 share image."""
     script = r"""
 (function () {
   var CARD = __CARD__;
   var CLAMP = __CLAMP__;
 
-  // --- collapsible diffs -------------------------------------------------
   // scrollHeight is the full content height whether or not the view is
   // currently clamped, so this measures the same either way. Only diffs that
   // actually overflow get clamped, so short ones never pick up the fade.
@@ -309,7 +301,6 @@ def page_script(card_data: str) -> str:
     }
   });
 
-  // --- share image -------------------------------------------------------
   var MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
   var FG = '#1a1522', MUTED = '#5d5966', MUTED2 = '#918d9a', ACCENT = '#2a1eff';
   var LINE = 'rgba(13,10,61,0.16)', LINE_SOFT = 'rgba(13,10,61,0.07)';
@@ -360,7 +351,6 @@ def page_script(card_data: str) -> str:
     rule(fx, fy, 1, fh);
     rule(fx + fw - 1, fy, 1, fh);
 
-    // meta bar
     var barBottom = fy + 38;
     rule(fx, barBottom, fw, 1);
     font('400', 11);
@@ -382,7 +372,6 @@ def page_script(card_data: str) -> str:
     rule(handleEnd, fy + 19, Math.max(0, metaX - 14 - handleEnd), 1);
     track('normal');
 
-    // body
     dots(fx + 1, barBottom + 1, fw - 2, 404, 26);
     font('400', 11);
     track('0.4px');
@@ -426,7 +415,6 @@ def page_script(card_data: str) -> str:
       c.fillRect(bx, y + 27, bw * Math.max(0, Math.min(100, bar[1])) / 100, 8);
     });
 
-    // stats
     var sy = barBottom + 405;
     c.fillStyle = PANEL;
     c.fillRect(fx + 1, sy, fw - 2, 96);
@@ -443,7 +431,6 @@ def page_script(card_data: str) -> str:
       text(stat[1], cx + 24, sy + 72);
     });
 
-    // footer
     var gy = sy + 96;
     c.fillStyle = '#fff';
     c.fillRect(fx + 1, gy, fw - 2, fy + fh - gy - 1);
@@ -483,7 +470,7 @@ def page_script(card_data: str) -> str:
   });
 })();
 """
-    return script.replace("__CARD__", card_data.replace("</", "<\\/")).replace("__CLAMP__", str(DIFF_CLAMP_PX))
+    return script.replace("__CARD__", card_data.replace("</", "<\\/")).replace("__CLAMP__", str(COLLAPSED_DIFF_HEIGHT_PX))
 
 
 def parse_args(argv=None):
