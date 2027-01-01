@@ -24,7 +24,7 @@ Skills run as `/sheriff-stack:<name>`, for example `/sheriff-stack:walkthrough`.
 | `docs/` | A map of how the bounty-hunter skill works | No |
 | `.claude-plugin/` | The plugin and marketplace files that Claude Code reads | Not applicable |
 | `.vscode/` | Editor settings and recommended extensions for this repo | Not applicable |
-| `.github/workflows/` | A workflow that tags the version in `.claude-plugin/plugin.json` and creates its GitHub release. Run it by hand from the Actions tab | Not applicable |
+| `.github/workflows/` | A workflow that tags the version in `.claude-plugin/plugin.json` and creates its GitHub release. It runs when that file changes on `main` | Not applicable |
 
 ## Skills
 
