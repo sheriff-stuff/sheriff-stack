@@ -3,7 +3,7 @@ import { fileLinks, linkify, relativeCandidates, warpUrl } from './register'
 
 test('with lines on, a link carries its line and column for Warp', () => {
   const existing = new Set(['src/Main.java'])
-  const text = linkify('`src/Main.java:12:3` and C:\\x\\y.txt:4', root, home, existing, true)
+  const text = linkify('`src/Main.java:12:3` and C:\\x\\y.txt:4', root, home, existing, 'file-with-line')
   expect(text).toBe(
     '[src/Main.java:12:3](file:///C:/Users/PC/work/app/src/Main.java#L12:3) and [C:\\x\\y.txt:4](file:///C:/x/y.txt#L4)',
   )
@@ -68,7 +68,7 @@ test('a line range stays in the label, and the link goes to its first line', () 
   const existing = new Set(['src/Main.java'])
   expect(linkify('`src/Main.java:684-694` and C:\\x\\y.txt:5–9', root, home, existing))
     .toBe('[src/Main.java:684-694](file:///C:/Users/PC/work/app/src/Main.java) and [C:\\x\\y.txt:5–9](file:///C:/x/y.txt)')
-  expect(linkify('`C:\\Users\\PC\\work\\app\\src\\Main.java:684-694`', root, home, existing, true))
+  expect(linkify('`C:\\Users\\PC\\work\\app\\src\\Main.java:684-694`', root, home, existing, 'file-with-line'))
     .toBe('[src/Main.java:684-694](file:///C:/Users/PC/work/app/src/Main.java#L684)')
 })
 

@@ -28,22 +28,22 @@ export function relativeCandidates(text: string): string[] {
   return [...found]
 }
 
-// `existing` holds the relative paths known to exist under root; any other relative span stays code.
-// With `withLine`, a link to a written :line or :line:col carries it as `#L<line>` or
-// `#L<line>:<col>`, for openInWarp to read. A range carries its first line. Without it, links stay plain file URLs, which
-// Windows opens from a ctrl+click.
+// 'file-with-line' is only for links that warpUrl handles: Windows reads `#L12` as part of the
+// file name, so a plain link to most file types would not open.
+export type LinkStyle = 'file' | 'file-with-line'
+
 export function linkify(
   text: string,
   root: string,
   home: string,
   existing: Set<string> = new Set(),
-  withLine = false,
+  style: LinkStyle = 'file',
 ): string {
   const rootDir = root.replace(/\//g, '\\').replace(/\\$/, '')
   const rootKey = rootDir.toLowerCase() + '\\'
   const link = (label: string, abs: string, line = '') =>
     `[${label}](file:///${encodeURI(abs.replace(/\\/g, '/')).replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/#/g, '%23')}${
-      withLine && line ? `#L${line.slice(1).replace(/[-–]\d+$/, '')}` : ''
+      style === 'file-with-line' && line ? `#L${line.slice(1).replace(/[-–]\d+$/, '')}` : ''
     })`
   const absolute = (written: string) => {
     const file = written.replace(LINE, '')
@@ -107,7 +107,7 @@ export const register: Register = (on) => {
         }),
     )
     const isWarp = isInWarp && e.surface === 'terminal' && !e.props.isSummary
-    const text = linkify(e.props.text, root, home, knownExistingPaths, isWarp)
+    const text = linkify(e.props.text, root, home, knownExistingPaths, isWarp ? 'file-with-line' : 'file')
     const links = isWarp ? fileLinks(text) : []
     if (links.length === 0) return next({ ...e, props: { ...e.props, text } })
 
