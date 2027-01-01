@@ -631,18 +631,34 @@ def render_transcript(meta, stats, skills_used, entries) -> str:
 
 @lru_cache(maxsize=None)
 def git_common_dir(path: Path):
-    if not path.is_dir():
-        return None
     try:
+        if not path.is_dir():
+            return None
         res = subprocess.run(
             ["git", "-C", str(path), "rev-parse", "--path-format=absolute", "--git-common-dir"],
             capture_output=True, text=True, timeout=10,
         )
+        if res.returncode != 0 or not res.stdout.strip():
+            return None
+        return Path(res.stdout.strip()).resolve()
     except (subprocess.TimeoutExpired, OSError):
         return None
-    if res.returncode != 0 or not res.stdout.strip():
+
+
+def resolve_or_none(path: Path):
+    try:
+        return path.resolve()
+    except OSError:
         return None
-    return Path(res.stdout.strip()).resolve()
+
+
+def shares_git_repository(path: Path, repo: Path) -> bool:
+    common = git_common_dir(path)
+    return common is not None and common == git_common_dir(repo)
+
+
+def has_folder_named_like_repo(path: Path, repo: Path) -> bool:
+    return path.name == repo.name or repo.name in path.parts
 
 
 def session_matches_repo(cwd, repo: Path) -> bool:
@@ -652,25 +668,17 @@ def session_matches_repo(cwd, repo: Path) -> bool:
     1. cwd is inside the repo root.
     2. cwd is in a git worktree of the same repository, wherever that
        worktree is on disk.
-    3. cwd's trailing directory name equals the repo's name, for sessions
+    3. cwd contains a folder with the repo's name, for sessions
        imported from another machine where the checkout path differs.
        This can over-match when two projects share a directory name.
     """
     if not cwd:
         return False
-    p = Path(cwd)
-    try:
-        if p.resolve().is_relative_to(repo):
-            return True
-    except OSError:
-        pass  # cwd from another machine may not exist locally
-    try:
-        common = git_common_dir(p.resolve())
-    except OSError:
-        common = None
-    if common is not None and common == git_common_dir(repo):
+    recorded = Path(cwd)
+    local = resolve_or_none(recorded)
+    if local is not None and (local.is_relative_to(repo) or shares_git_repository(local, repo)):
         return True
-    return p.name == repo.name or repo.name in p.parts
+    return has_folder_named_like_repo(recorded, repo)
 
 
 def session_matches_repos(cwd, repos) -> bool:
