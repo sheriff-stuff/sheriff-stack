@@ -345,6 +345,7 @@ function build(args) {
     fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 
+  // --skill offers a page only when its last build was the one that the person saw.
   const finished = args.open && !result.errors.length;
   const trailFile = path.join(outDir, 'trail.json'), trail = readTrail(trailFile);
   if (trail) fs.writeFileSync(trailFile, JSON.stringify({ ...trail, finished }, null, 2) + '\n');

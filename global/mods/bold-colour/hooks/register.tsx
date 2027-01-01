@@ -1,6 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
+// One calm colour for bold terms: a soft gold, which stands out on a blue
+// background without looking like an error or a warning.
 const GOLD = '#FFD75F'
 
 const isOff = atom({ plugin: 'bold-colour', key: 'isOff' } as const, false)
@@ -16,6 +18,8 @@ export type Segment =
   | { kind: 'blank' }
   | { kind: 'line'; marker: string; isHeading: boolean; parts: Part[] }
 
+// A line this mod draws itself: it has a bold term outside code, and is not a
+// table row or a quote, which Markdown draws better.
 function hasBold(line: string): boolean {
   if (/^\s*[|>]/.test(line)) return false
   return BOLD.test(line.replace(/`[^`\n]+`/g, ''))

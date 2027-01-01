@@ -274,6 +274,9 @@ def page_script(card_data: str) -> str:
   var CARD = __CARD__;
   var CLAMP = __CLAMP__;
 
+  // scrollHeight is the full content height whether or not the view is
+  // currently clamped, so this measures the same either way. Only diffs that
+  // actually overflow get clamped, so short ones never pick up the fade.
   function syncToggle(wrap, button) {
     var view = wrap.querySelector('.diff-view');
     if (!view) return;

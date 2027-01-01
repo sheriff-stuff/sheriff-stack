@@ -23,6 +23,8 @@ export function relativeCandidates(text: string): string[] {
   return [...found]
 }
 
+// 'file-with-line' is only for links that warpUrl handles: Windows reads `#L12` as part of the
+// file name, so a plain link to most file types would not open.
 export type LinkStyle = 'file' | 'file-with-line'
 
 export function linkify(
@@ -72,6 +74,8 @@ export function warpUrl(href: string): string {
   return url
 }
 
+// A miss is checked again on the next render, since the file may be written after the message
+// that names it.
 const knownExistingPaths = new Set<string>()
 
 export const register: Register = (on) => {

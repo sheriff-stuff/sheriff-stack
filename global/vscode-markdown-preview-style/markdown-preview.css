@@ -14,6 +14,8 @@ h6 code {
   font-weight: normal;
 }
 
+/* The code font looks bigger than the text font at the same size, so code in
+   a line of text is a little smaller. */
 :not(pre) > code {
   font-size: 0.9em;
 }
