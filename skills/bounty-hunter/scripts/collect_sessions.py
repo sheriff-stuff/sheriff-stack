@@ -483,7 +483,7 @@ STRONG_EDGE_TIE_BYTES = 5_000
 TRANSCRIPT_HEADER_LINES = 8
 COMMIT_RE = re.compile(r"\bgit\b[^\n]{0,60}?\bcommit\b")
 COMPACTION_PREFIX = "This session is being continued"
-EDGE_NAMES = {1: "user message", 2: "compaction", 3: "after commit", 4: "Skill call"}
+STRONG_EDGES_STRONGEST_FIRST = ("user message", "compaction", "after commit", "Skill call")
 
 
 def entry_block(role, text) -> str:
@@ -491,18 +491,50 @@ def entry_block(role, text) -> str:
 
 
 def strong_edge(entries, i):
-    """Strength of the edge before entry i (1 is strongest), or None."""
     role, text = entries[i]
     if role == "tool:Poll":
         return None
     if role == "user":
-        return 2 if text.startswith(COMPACTION_PREFIX) else 1
+        return "compaction" if text.startswith(COMPACTION_PREFIX) else "user message"
     if (i >= 2 and entries[i - 1][0] == "output" and entries[i - 2][0].startswith("tool:")
             and COMMIT_RE.search(entries[i - 2][1])):
-        return 3
+        return "after commit"
     if role == "tool:Skill":
-        return 4
+        return "Skill call"
     return None
+
+
+def last_cut_within_size_limit(pos, start):
+    last = start + 1
+    while last + 1 < len(pos) and pos[last + 1] - pos[start] <= CHUNK_BYTES:
+        last += 1
+    return last
+
+
+def strongest_late_cut(entries, pos, start, cuts):
+    strong = [(i, strong_edge(entries, i)) for i in cuts
+              if pos[i] - pos[start] >= STRONG_EDGE_MIN_BYTES and strong_edge(entries, i)]
+    if not strong:
+        return None
+    last = strong[-1][0]
+    near_last = [(i, edge) for i, edge in strong if pos[last] - pos[i] < STRONG_EDGE_TIE_BYTES]
+    return min(near_last, key=lambda cut: (STRONG_EDGES_STRONGEST_FIRST.index(cut[1]), -cut[0]))
+
+
+def last_cut_before_assistant_message(entries, cuts):
+    return next(((i, "assistant message") for i in reversed(cuts) if entries[i][0] == "assistant"), None)
+
+
+def last_cut_before_tool_call(entries, cuts):
+    return next(((i, "tool call") for i in reversed(cuts)
+                 if entries[i][0].startswith("tool:") and entries[i][0] != "tool:Poll"), None)
+
+
+def size_limit_cut(entries, cuts):
+    cut = cuts[-1]
+    while cut > cuts[0] and entries[cut][0] == "tool:Poll":
+        cut -= 1
+    return cut, "size limit"
 
 
 def chunk_entries(entries):
@@ -532,35 +564,20 @@ names the edge the chunk starts at.
     for role, text in entries:
         pos.append(pos[-1] + len(entry_block(role, text).encode("utf-8")))
     chunks = []
-    start, reason, n = 0, "session start", len(entries)
+    start, start_reason, n = 0, "session start", len(entries)
     while start < n:
         if pos[n] - pos[start] <= CHUNK_BYTES:
-            chunks.append((start, n, reason))
+            chunks.append((start, n, start_reason))
             break
-        last = start + 1
-        while last + 1 <= n and pos[last + 1] - pos[start] <= CHUNK_BYTES:
-            last += 1
-        edges = range(start + 1, last + 1)
-        strong = [i for i in edges
-                  if pos[i] - pos[start] >= STRONG_EDGE_MIN_BYTES and strong_edge(entries, i)]
-        assistant = [i for i in edges if entries[i][0] == "assistant"]
-        tools = [i for i in edges if entries[i][0].startswith("tool:") and entries[i][0] != "tool:Poll"]
-        if strong:
-            near = [i for i in strong if pos[strong[-1]] - pos[i] < STRONG_EDGE_TIE_BYTES]
-            best = min(strong_edge(entries, i) for i in near)
-            cut = max(i for i in near if strong_edge(entries, i) == best)
-            next_reason = EDGE_NAMES[best]
-        elif assistant:
-            cut, next_reason = assistant[-1], "assistant message"
-        elif tools:
-            cut, next_reason = tools[-1], "tool call"
-        else:
-            cut = last
-            while cut > start + 1 and entries[cut][0] == "tool:Poll":
-                cut -= 1
-            next_reason = "size limit"
-        chunks.append((start, cut, reason))
-        start, reason = cut, next_reason
+        cuts = range(start + 1, last_cut_within_size_limit(pos, start) + 1)
+        cut, cut_reason = (
+            strongest_late_cut(entries, pos, start, cuts)
+            or last_cut_before_assistant_message(entries, cuts)
+            or last_cut_before_tool_call(entries, cuts)
+            or size_limit_cut(entries, cuts)
+        )
+        chunks.append((start, cut, start_reason))
+        start, start_reason = cut, cut_reason
     return chunks
 
 
