@@ -1,6 +1,6 @@
 # sheriff-stack
 
-Sheriff's skills and output style for Claude Code, plus the personal Claude Code and VS Code setup that goes with them.
+Sheriff's skills, subagents and output style for Claude Code, plus the personal Claude Code and VS Code setup that goes with them.
 
 ## Install the plugin
 
@@ -11,13 +11,14 @@ Run these in Claude Code:
 /plugin install sheriff-stack@sheriff-stack
 ```
 
-This gives you every skill in `skills/` and the output style in `output-styles/`. Skills run as `/sheriff-stack:<name>`, for example `/sheriff-stack:how`.
+This gives you every skill in `skills/`, every subagent in `agents/` and the output style in `output-styles/`. Skills run as `/sheriff-stack:<name>`, for example `/sheriff-stack:walkthrough`. To use a subagent, ask Claude for it by name.
 
 ## Folders
 
 | Folder | What it holds | Installed by the plugin? |
 | --- | --- | --- |
 | `skills/` | Skills, one folder each, with a `SKILL.md` | Yes |
+| `agents/` | Subagents, one Markdown file each | Yes |
 | `output-styles/` | The Simplified Technical English output style, for short, clear replies | Yes |
 | `global/` | Personal setup files. These are global instructions, Claude Code mods and a VS Code extension | No. See [Personal setup](#personal-setup) |
 | `docs/` | A map of how the bounty-hunter skill works | No |
@@ -27,19 +28,28 @@ This gives you every skill in `skills/` and the output style in `output-styles/`
 
 ## Skills
 
-| Skill | What it does |
-| --- | --- |
-| `bounty-hunter` | Grades your skills from real conversations and drafts fixes |
-| `bro` | Restates the last message in plain words |
-| `correct` | Finds mistakes agents repeat in a repo and makes each one impossible |
-| `grill-me` and `grilling` | Asks hard questions to test a plan |
-| `handoff` | Turns the conversation into a document another agent can pick up |
-| `how` | Explains how code works and where things belong |
-| `why` | Explains why code is the way it is, with sources |
-| `teach` | Runs `how` and `why` and joins them into one explanation |
-| `skill-trail` | Draws a skill as a page you can click through |
-| `unslop` | Removes AI-sounding phrases from writing |
-| `wtf` | Asks the agent why it made its last choice |
+| Skill | What it does | Credit |
+| --- | --- | --- |
+| `bounty-hunter` | Grades your skills from real conversations and drafts fixes | |
+| `bro` | Restates the last message in plain words | [pstack](https://github.com/cursor/plugins/tree/main/pstack) |
+| `correct` | Finds mistakes agents repeat in a repo and makes each one impossible | [pstack](https://github.com/cursor/plugins/tree/main/pstack) |
+| `grill-me` and `grilling` | Asks hard questions to test a plan | [Matt Pocock](https://github.com/mattpocock/skills) |
+| `handoff` | Turns the conversation into a document another agent can pick up | [Matt Pocock](https://github.com/mattpocock/skills) |
+| `walkthrough` | Explains how code works and where things belong | [pstack](https://github.com/cursor/plugins/tree/main/pstack), renamed from `how` |
+| `backstory` | Explains why code is the way it is, with sources | [pstack](https://github.com/cursor/plugins/tree/main/pstack), renamed from `why` |
+| `no-comments` | Runs the `comment-sicko` subagent, then fixes the code it flags | [pstack](https://github.com/cursor/plugins/tree/main/pstack) |
+| `principle-fix-root-causes` | Fixes a bug where it starts, not where it shows up | [pstack](https://github.com/cursor/plugins/tree/main/pstack) |
+| `principle-redesign-from-first-principles` | Fits a new requirement into a design as if it had been there from the start | [pstack](https://github.com/cursor/plugins/tree/main/pstack) |
+| `teach` | Runs `walkthrough` and `backstory` and joins them into one explanation | [pstack](https://github.com/cursor/plugins/tree/main/pstack) |
+| `skill-trail` | Draws a skill as a page you can click through | |
+| `unslop` | Removes AI-sounding phrases from writing | [pstack](https://github.com/cursor/plugins/tree/main/pstack) |
+| `wtf` | Asks the agent why it made its last choice | |
+
+## Subagents
+
+| Subagent | What it does | Credit |
+| --- | --- | --- |
+| `comment-sicko` | Deletes needless code comments and flags the code that needed them | [pstack](https://github.com/cursor/plugins/tree/main/pstack) |
 
 ## Personal setup
 

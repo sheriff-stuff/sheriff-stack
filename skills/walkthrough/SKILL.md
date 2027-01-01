@@ -1,9 +1,9 @@
 ---
-name: how
-description: "Use for \"how does X work\", code walkthroughs before changing something, and placement / ownership / layering questions (\"where should this live\", \"which package owns this\", \"is this the right layer\"). Explains subsystem architecture, runtime flow, onboarding mental models. Use why for motivation."
+name: walkthrough
+description: "Use only when the user says 'walkthrough' or 'walk me through', or another skill runs it. Explains how a part of the codebase works, or where code belongs."
 ---
 
-# How
+# Walkthrough
 
 Explore the codebase to answer "how does X work?" questions.
 
