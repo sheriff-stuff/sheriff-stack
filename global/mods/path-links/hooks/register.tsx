@@ -23,22 +23,22 @@ export function relativeCandidates(text: string): string[] {
   return [...found]
 }
 
-// 'file-with-line' is only for links that warpUrl handles: Windows reads `#L12` as part of the
-// file name, so a plain link to most file types would not open.
-export type LinkStyle = 'file' | 'file-with-line'
-
+// `existing` holds the relative paths known to exist under root; any other relative span stays code.
+// With `withLine`, a link to a written :line or :line:col carries it as `#L<line>` or
+// `#L<line>:<col>`, for openInWarp to read. A range carries its first line. Without it, links stay plain file URLs, which
+// Windows opens from a ctrl+click.
 export function linkify(
   text: string,
   root: string,
   home: string,
   existing: Set<string> = new Set(),
-  style: LinkStyle = 'file',
+  withLine = false,
 ): string {
   const rootDir = root.replace(/\//g, '\\').replace(/\\$/, '')
   const rootKey = rootDir.toLowerCase() + '\\'
   const link = (label: string, abs: string, line = '') =>
     `[${label}](file:///${encodeURI(abs.replace(/\\/g, '/')).replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/#/g, '%23')}${
-      style === 'file-with-line' && line ? `#L${line.slice(1).replace(/[-–]\d+$/, '')}` : ''
+      withLine && line ? `#L${line.slice(1).replace(/[-–]\d+$/, '')}` : ''
     })`
   const absolute = (written: string) => {
     const file = written.replace(LINE, '')
@@ -74,9 +74,9 @@ export function warpUrl(href: string): string {
   return url
 }
 
-// A miss is checked again on the next render, since the file may be written after the message
-// that names it.
-const knownExistingPaths = new Set<string>()
+// Relative paths found to exist. A miss is checked again on the next render, since the file may
+// be written after the message that names it.
+const seen = new Set<string>()
 
 export const register: Register = (on) => {
   let isInWarp = false
@@ -92,13 +92,13 @@ export const register: Register = (on) => {
     const rootDir = root.replace(/[\\/]$/, '')
     await Promise.all(
       relativeCandidates(e.props.text)
-        .filter((rel) => !knownExistingPaths.has(rel))
+        .filter((rel) => !seen.has(rel))
         .map(async (rel) => {
-          if (await $.fs.exists(`${rootDir}\\${rel.replace(/\//g, '\\')}`).catch(() => false)) knownExistingPaths.add(rel)
+          if (await $.fs.exists(`${rootDir}\\${rel.replace(/\//g, '\\')}`).catch(() => false)) seen.add(rel)
         }),
     )
     const isWarp = isInWarp && e.surface === 'terminal' && !e.props.isSummary
-    const text = linkify(e.props.text, root, home, knownExistingPaths, isWarp ? 'file-with-line' : 'file')
+    const text = linkify(e.props.text, root, home, seen, isWarp)
     const links = isWarp ? fileLinks(text) : []
     if (links.length === 0) return next({ ...e, props: { ...e.props, text } })
 

@@ -31,7 +31,8 @@ DIFFS_BUNDLE_PATH = (
     Path(__file__).resolve().parent.parent / "assets" / "pierre-diffs.js"
 )
 
-COLLAPSED_DIFF_HEIGHT_PX = 320
+# Collapsed height of a diff before the "show more" toggle takes over.
+DIFF_CLAMP_PX = 320
 
 
 def grade_for(score: float) -> str:
@@ -248,7 +249,7 @@ def render_page(r) -> str:
     return f"""<!DOCTYPE html><html><head><meta charset="utf-8">
 <meta name="color-scheme" content="light dark">
 <title>{esc(r.get('title', 'Agent Skill Report'))}</title>
-<style>{PAGE_CSS.replace('__CLAMP__', str(COLLAPSED_DIFF_HEIGHT_PX))}</style></head><body>
+<style>{PAGE_CSS.replace('__CLAMP__', str(DIFF_CLAMP_PX))}</style></head><body>
 <div class="tag">bounty-hunter</div>
 <div class="row title-row">
   <h1>{esc(r.get('title', 'Agent Skill Report'))}</h1>
@@ -470,7 +471,7 @@ def page_script(card_data: str) -> str:
   });
 })();
 """
-    return script.replace("__CARD__", card_data.replace("</", "<\\/")).replace("__CLAMP__", str(COLLAPSED_DIFF_HEIGHT_PX))
+    return script.replace("__CARD__", card_data.replace("</", "<\\/")).replace("__CLAMP__", str(DIFF_CLAMP_PX))
 
 
 def parse_args(argv=None):

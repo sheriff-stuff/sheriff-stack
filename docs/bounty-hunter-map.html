@@ -236,24 +236,12 @@ const SCORERS = [
     labels: [['proportionate', 1], ['verbose', 0.2], ['terse', 0.1]] },
 ];
 
-const SCORES_2026_11_20 = [
-  { eff: 0.8, cq: 0.2, pc: 0.8, vb: 1 },
-  { eff: 0.4, cq: null, pc: 1, vb: 1 },
-  { eff: 0.4, cq: null, pc: 0.8, vb: 1 },
-  { eff: 0.4, cq: null, pc: 0.8, vb: 1 },
-  { eff: 0.8, cq: null, pc: 1, vb: 1 },
-  { eff: 0.8, cq: null, pc: 0.2, vb: 1 },
-  { eff: 1, cq: null, pc: 1, vb: 1 },
-  { eff: 0.4, cq: 0.2, pc: 0.2, vb: 0.2 },
-  { eff: 0.4, cq: 0.2, pc: 0.8, vb: 1 },
-  { eff: 0.4, cq: 0.2, pc: 0.8, vb: 1 },
-  { eff: 0.4, cq: null, pc: 0.8, vb: 1 },
-  { eff: 1, cq: null, pc: 1, vb: 1 },
-];
+// Scores from the run on 2026-11-20: efficiency, code quality, procedure, verbosity. null = no code to judge.
+const CHATS = [[0.8,0.2,0.8,1],[0.4,null,1,1],[0.4,null,0.8,1],[0.4,null,0.8,1],[0.8,null,1,1],[0.8,null,0.2,1],[1,null,1,1],[0.4,0.2,0.2,0.2],[0.4,0.2,0.8,1],[0.4,0.2,0.8,1],[0.4,null,0.8,1],[1,null,1,1]];
 const USED_A_SKILL = [true,true,true,true,true,true,true,true,true,true,true,true];
 const RUN = { coverage: 1, fixes: 1 };
-const chatFails = (c) => Object.values(c).some((v) => v != null && v < 0.5);
-const average = (id) => { const v = SCORES_2026_11_20.map((c) => c[id]).filter((x) => x != null); return v.reduce((a, b) => a + b, 0) / v.length; };
+const chatFails = (c) => c.some((v) => v != null && v < 0.5);
+const average = (k) => { const v = CHATS.map((c) => c[k]).filter((x) => x != null); return v.reduce((a, b) => a + b, 0) / v.length; };
 
 const FILES = [
   { name: 'inventory.json', desc: 'skills and chats found', step: 1 },
@@ -352,11 +340,11 @@ function scorers(box) {
 }
 
 function chatGrid(box) {
-  box.append(el('h4', 'sub', 'Your last run: ' + SCORES_2026_11_20.length + ' chats'));
+  box.append(el('h4', 'sub', 'Your last run: ' + CHATS.length + ' chats'));
   const g = el('div', 'chatgrid');
-  g.style.gridTemplateColumns = '150px repeat(' + SCORES_2026_11_20.length + ', minmax(0, 1fr)) 84px';
+  g.style.gridTemplateColumns = '150px repeat(' + CHATS.length + ', minmax(0, 1fr)) 84px';
   g.append(el('div', 'gh l', 'Chat'));
-  SCORES_2026_11_20.forEach((_, i) => g.append(el('div', 'gh', String(i + 1))));
+  CHATS.forEach((_, i) => g.append(el('div', 'gh', String(i + 1))));
   g.append(el('div', 'gh r', 'Average'));
   const label = (name, color) => {
     const l = el('div', 'gl');
@@ -372,10 +360,10 @@ function chatGrid(box) {
     hover(c, () => [value, text]);
     return c;
   };
-  SCORERS.forEach((s) => {
+  SCORERS.forEach((s, k) => {
     g.append(label(s.name, SERIES[s.id]));
-    SCORES_2026_11_20.forEach((c, i) => {
-      const v = c[s.id], where = 'Chat ' + (i + 1) + ' · ' + s.name;
+    CHATS.forEach((c, i) => {
+      const v = c[k], where = 'Chat ' + (i + 1) + ' · ' + s.name;
       if (v == null) { g.append(cell(el('span', 'gskip', '–'), 'skip', where + ' · no code to judge')); return; }
       const name = s.labels.find(([, score]) => score === v)[0];
       let mark;
@@ -383,7 +371,7 @@ function chatGrid(box) {
       else { mark = el('span', v === 1 ? 'dot full' : 'dot part'); mark.style.background = SERIES[s.id]; }
       g.append(cell(mark, v.toFixed(1), where + ' · ' + name));
     });
-    g.append(el('div', 'ga', average(s.id).toFixed(2)));
+    g.append(el('div', 'ga', average(k).toFixed(2)));
   });
   if (USED_A_SKILL) {
     g.append(label('Used a skill', SERIES.cov));
@@ -395,12 +383,12 @@ function chatGrid(box) {
     g.append(el('div', 'ga', pct(RUN.coverage)));
   }
   const fl = label('Chat fails'); fl.classList.add('sum'); g.append(fl);
-  SCORES_2026_11_20.forEach((c, i) => {
+  CHATS.forEach((c, i) => {
     const bad = chatFails(c);
     const x = cell(bad ? el('span', 'gx', '✕') : null, bad ? 'fails' : 'passes', 'Chat ' + (i + 1));
     x.classList.add('sum'); g.append(x);
   });
-  const n = el('div', 'ga sum', SCORES_2026_11_20.filter(chatFails).length + ' of ' + SCORES_2026_11_20.length); g.append(n);
+  const n = el('div', 'ga sum', CHATS.filter(chatFails).length + ' of ' + CHATS.length); g.append(n);
   box.append(g);
 
   const lg = el('div', 'legend');
@@ -412,9 +400,9 @@ function chatGrid(box) {
 
 function funnel(box) {
   box.append(el('h4', 'sub', 'Your last run'));
-  const failed = SCORES_2026_11_20.filter(chatFails).length;
+  const failed = CHATS.filter(chatFails).length;
   const flow = el('div', 'flow');
-  flow.append(el('div', 'box', SCORES_2026_11_20.length + ' scored chats'), el('div', 'arrow', '→'), el('div', 'box', 'The grade'), el('div'));
+  flow.append(el('div', 'box', CHATS.length + ' scored chats'), el('div', 'arrow', '→'), el('div', 'box', 'The grade'), el('div'));
   const down = el('div', 'down'); down.append(el('b', '', '↓'), 'any score under 0.5');
   flow.append(down, el('div'), el('div'), el('div'));
   flow.append(el('div', 'box', failed + ' failed chats'), el('div', 'arrow', '→'),
@@ -516,7 +504,7 @@ const PARTS = [
 const GRADES = [[97, 'A+'], [93, 'A'], [90, 'A-'], [87, 'B+'], [83, 'B'], [80, 'B-'], [77, 'C+'], [73, 'C'], [70, 'C-'], [60, 'D'], [0, 'F']];
 const ZONES = [['F', 0, 60], ['D', 60, 70], ['C', 70, 80], ['B', 80, 90], ['A', 90, 100]];
 const PRESETS = [
-  { name: 'Your last run', v: { eff: average('eff'), cq: average('cq'), pc: average('pc'), vb: average('vb'), cov: RUN.coverage } },
+  { name: 'Your last run', v: { eff: average(0), cq: average(1), pc: average(2), vb: average(3), cov: RUN.coverage } },
   { name: 'All perfect', v: { eff: 1, cq: 1, pc: 1, vb: 1, cov: 1 } },
   { name: 'No skill used', v: { eff: 1, cq: 1, pc: 1, vb: 1, cov: 0 } },
   { name: 'All fail', v: { eff: 0.2, cq: 0.2, pc: 0.2, vb: 0.1, cov: 0 } },
