@@ -27,6 +27,8 @@ MAX_TOOL_CHARS = 500
 
 CODE_EDIT_HINTS = ("edit_file", "create_file", "str_replace", "write_file")
 CLAUDE_CODE_EDIT_TOOLS = {"Edit", "MultiEdit", "NotebookEdit", "Write"}
+SKILL_LOAD_RE = re.compile(r"Base directory for this skill: ([^\r\n]+)")
+PLUGIN_CACHE_SKILL_RE = re.compile(r"/plugins/cache/[^/]+/([^/]+)/[^/]+/(?:.+/)?([^/]+)/SKILL\.md$", re.IGNORECASE)
 
 
 def parse_args():
@@ -312,14 +314,13 @@ def iter_jsonl_records(path: Path):
     return records()
 
 
-def detect_skill_candidates(text: str):
-    normalized = text.replace("\\", "/")
-    candidates = set(re.findall(r"(?:^|/)skills/+([^/]+)/+", normalized))
-    candidates.update(re.findall(
-        r'"(?:skill|name|bundled_skill_id)"\s*:\s*"([^"]+)"',
-        normalized,
-    ))
-    return candidates
+def loaded_skill_file(text: str):
+    match = SKILL_LOAD_RE.match(text)
+    return f"{match.group(1).strip()}/SKILL.md" if match else None
+
+
+def is_skill_file(reference: str) -> bool:
+    return normalize_path_text(reference).endswith("/skill.md")
 
 
 def parse_claude_session(path: Path, include_subagents: bool):
@@ -340,7 +341,7 @@ def parse_claude_session(path: Path, include_subagents: bool):
     seen_calls = {}
     seen_assistant_messages = set()
     used_tool_names = set()
-    skills_used = set()
+    skill_references = set()
     has_code_edit_hint = False
     first_ts = last_ts = None
     is_sidechain = False
@@ -402,6 +403,9 @@ def parse_claude_session(path: Path, include_subagents: bool):
                 if not isinstance(text, str) or not text or looks_injected(text):
                     continue
                 if role == "user":
+                    skill_file = loaded_skill_file(text) if obj.get("isMeta") else None
+                    if skill_file:
+                        skill_references.add(skill_file)
                     has_user_text = True
                     entries.append(("user", truncate(text, MAX_MSG_CHARS)))
                 elif role == "assistant":
@@ -416,14 +420,17 @@ def parse_claude_session(path: Path, include_subagents: bool):
                 if seen_calls[key] > 1:
                     stats["repeated_tool_calls"] += 1
                 used_tool_names.add(name)
-                skills_used.update(detect_skill_candidates(args_text))
                 has_code_edit_hint = has_code_edit_hint or any(
                     hint in args_text for hint in CODE_EDIT_HINTS
                 )
                 if name == "Skill" and isinstance(args, dict):
                     skill_name = args.get("skill")
                     if skill_name:
-                        skills_used.add(skill_name)
+                        skill_references.add(skill_name)
+                elif name == "Read" and isinstance(args, dict):
+                    read_path = str(args.get("file_path") or "")
+                    if is_skill_file(read_path):
+                        skill_references.add(read_path)
                 entries.append((f"tool:{name}", truncate(args_text, MAX_TOOL_CHARS)))
             elif block_type == "tool_result":
                 result = extract_text(block.get("content"))
@@ -452,7 +459,7 @@ def parse_claude_session(path: Path, include_subagents: bool):
         bool(used_tool_names & CLAUDE_CODE_EDIT_TOOLS)
         or has_code_edit_hint
     )
-    return meta, stats, entries, sorted(skills_used)
+    return meta, stats, entries, sorted(skill_references)
 
 
 def looks_injected(text: str) -> bool:
@@ -697,17 +704,27 @@ def normalize_path_text(text: str) -> str:
     return re.sub(r"/+", "/", text.replace("\\", "/")).lower()
 
 
-def detect_skills_from_entries(entries, skills):
-    tool_text = "\n".join(text for role, text in entries if role.startswith("tool:"))
-    path_text = normalize_path_text(tool_text)
-    detected = set()
-    for name, record in skills.items():
-        markers = (f'"skill": "{name}"',)
-        if any(marker in tool_text for marker in markers):
-            detected.add(name)
-        elif any(normalize_path_text(record[key]) in path_text for key in ("path", "installed_path")):
-            detected.add(name)
-    return detected
+def skill_name_from_file(path: str) -> str:
+    normalized = re.sub(r"/+", "/", path.replace("\\", "/"))
+    plugin_skill = PLUGIN_CACHE_SKILL_RE.search(normalized)
+    if plugin_skill:
+        return ":".join(plugin_skill.groups())
+    return normalized.split("/")[-2]
+
+
+def resolve_skills_used(references, skills):
+    names_by_path = {
+        normalize_path_text(record[key]): name
+        for name, record in skills.items()
+        for key in ("path", "installed_path")
+    }
+    used = set()
+    for reference in references:
+        if is_skill_file(reference):
+            used.add(names_by_path.get(normalize_path_text(reference)) or skill_name_from_file(reference))
+        else:
+            used.add(reference)
+    return sorted(used & set(skills))
 
 
 def main():
@@ -741,7 +758,7 @@ def main():
         parsed = parse_claude_session(path, args.include_subagents)
         if parsed is None:
             continue
-        meta, stats, entries, skills_used = parsed
+        meta, stats, entries, skill_references = parsed
         if not args.all_conversations and not session_matches_repos(meta.get("cwd"), repos):
             continue
         in_scope_count += 1
@@ -750,21 +767,17 @@ def main():
         sessions.append({
             "meta": meta,
             "stats": stats,
-            "skills_used": skills_used,
             "file": str(path),
             "modified_at": mtime.isoformat(),
             "_entries": entries,
+            "_skill_references": skill_references,
         })
 
     if args.all_conversations:
         repos = infer_session_repos(sessions)
         skills = discover_skills(repos, claude_home, args.skills_dir, args.include_global_skills)
-    installed_skill_names = set(skills)
     for session in sessions:
-        detected = detect_skills_from_entries(session["_entries"], skills)
-        session["skills_used"] = sorted(
-            (set(session["skills_used"]) | detected) & installed_skill_names
-        )
+        session["skills_used"] = resolve_skills_used(session.pop("_skill_references"), skills)
 
     sessions.sort(key=lambda session: session["modified_at"], reverse=True)
 

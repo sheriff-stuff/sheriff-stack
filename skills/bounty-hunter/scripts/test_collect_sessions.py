@@ -10,13 +10,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 from collect_sessions import (
-    detect_skills_from_entries,
     discover_skills,
     find_claude_session_files,
     chunk_entries,
     entry_start_lines,
     parse_claude_session,
     render_transcript,
+    resolve_skills_used,
     session_matches_repos,
 )
 
@@ -263,22 +263,57 @@ class SkillDiscoveryTests(unittest.TestCase):
 
 
 class SkillDetectionTests(unittest.TestCase):
-    def test_detects_skill_calls_and_skill_file_reads(self):
-        skills = {
-            "alpha": {"path": "/repo/.claude/skills/alpha/SKILL.md",
-                      "installed_path": "/repo/.claude/skills/alpha/SKILL.md"},
-            "beta": {"path": "/src/beta/SKILL.md",
-                     "installed_path": "C:\\Users\\me\\.claude\\skills\\beta\\SKILL.md"},
-            "gamma": {"path": "/repo/.claude/skills/gamma/SKILL.md",
-                      "installed_path": "/repo/.claude/skills/gamma/SKILL.md"},
-        }
-        entries = [
-            ("tool:Skill", '{"skill": "alpha"}'),
-            ("tool:Read", '{"file_path": "c:\\\\users\\\\me\\\\.claude\\\\skills\\\\beta\\\\SKILL.md"}'),
-            ("assistant", "Mentioning gamma here does not count."),
-        ]
+    SKILLS = {
+        "alpha": {"path": "/repo/.claude/skills/alpha/SKILL.md",
+                  "installed_path": "/repo/.claude/skills/alpha/SKILL.md"},
+        "pack:beta": {"path": "/src/pack/skills/beta/SKILL.md",
+                      "installed_path": "C:\\Users\\me\\.claude\\plugins\\cache\\m\\pack\\2\\skills\\beta\\SKILL.md"},
+    }
 
-        self.assertEqual(detect_skills_from_entries(entries, skills), {"alpha", "beta"})
+    def skills_used(self, *records):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "session.jsonl"
+            write_jsonl(path, [{"sessionId": "s", **record} for record in records])
+            return resolve_skills_used(parse_claude_session(path, False)[3], self.SKILLS)
+
+    def tool_call(self, name, /, **tool_input):
+        return {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "name": name, "input": tool_input},
+        ]}}
+
+    def user_text(self, text, **fields):
+        return {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text}]}, **fields}
+
+    def test_counts_skill_calls(self):
+        self.assertEqual(self.skills_used(self.tool_call("Skill", skill="pack:beta")), ["pack:beta"])
+
+    def test_counts_reads_of_the_skill_file(self):
+        for path in ("/repo/.claude/skills/alpha/SKILL.md", "D:\\worktree\\.claude\\skills\\alpha\\SKILL.md"):
+            with self.subTest(path):
+                self.assertEqual(self.skills_used(self.tool_call("Read", file_path=path)), ["alpha"])
+        self.assertEqual(self.skills_used(self.tool_call("Read", file_path="/src/pack/skills/beta/SKILL.md")),
+                         ["pack:beta"])
+
+    def test_counts_skills_loaded_by_a_slash_command_or_a_script(self):
+        loads = {
+            "/repo/.claude/skills/alpha": "alpha",
+            "C:\\Users\\me\\.claude\\plugins\\cache\\m\\pack\\1\\skills\\beta": "pack:beta",
+        }
+        for directory, name in loads.items():
+            with self.subTest(directory):
+                text = f"Base directory for this skill: {directory}\n\n# Steps"
+                self.assertEqual(self.skills_used(self.user_text(text, isMeta=True)), [name])
+
+    def test_ignores_skills_that_are_only_named(self):
+        skill_file = "/repo/.claude/skills/alpha/SKILL.md"
+        self.assertEqual(self.skills_used(
+            self.tool_call("Write", file_path="/repo/notes.json", content='{"name": "alpha", "skill": "alpha"}'),
+            self.tool_call("Edit", file_path=skill_file, old_string="a", new_string="b"),
+            self.tool_call("Bash", command=f"git add {skill_file}"),
+            self.tool_call("Agent", name="alpha", prompt=f"Review {skill_file}"),
+            self.tool_call("Read", file_path="/repo/.claude/skills/alpha/references/notes.md"),
+            self.user_text("Base directory for this skill: /repo/.claude/skills/alpha"),
+        ), [])
 
 
 class ClaudeSessionTests(unittest.TestCase):
@@ -423,7 +458,7 @@ class StreamingSessionReadTests(unittest.TestCase):
 
             self.assertEqual(parsed[1]["assistant_turns"], 1)
             self.assertEqual(parsed[1]["tool_calls"], 1)
-            self.assertEqual(parsed[3], ["late-skill"])
+            self.assertEqual(parsed[3], ["/tmp/.claude/skills/late-skill/SKILL.md"])
             self.assertIn(("assistant", "late claude message"), parsed[2])
 
     def test_keeps_every_entry_of_a_long_session(self):
