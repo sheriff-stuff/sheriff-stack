@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Tests for bounty-hunter session collection."""
 
 import json
 import os
@@ -416,7 +415,6 @@ class StreamingSessionReadTests(unittest.TestCase):
 
 
 def filler(role, kb):
-    """One entry of about kb KB when rendered."""
     return (role, "x" * (kb * 1000 - len(role) - 5))
 
 

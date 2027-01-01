@@ -41,7 +41,6 @@ code { font: 14px/1.4 ui-monospace, Consolas, monospace; background: var(--hair)
 button { font: inherit; color: inherit; cursor: pointer; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
-/* step strip */
 .strip { list-style: none; display: grid; grid-template-columns: repeat(7, 1fr); gap: 14px; padding: 0; margin: 16px 0 10px; }
 .strip li { position: relative; }
 .strip li + li::before { content: "›"; position: absolute; left: -12px; top: 50%; transform: translateY(-50%);
@@ -58,7 +57,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
   border: 1px solid var(--axis); border-radius: 99px; padding: 0 8px; white-space: nowrap; }
 .key { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--ink2); font-size: 15px; margin: 0 0 14px; }
 
-/* detail */
 .detail { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 20px 22px 22px; }
 .detail-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
 .detail-head h3 { font-size: 24px; margin: 0; }
@@ -73,7 +71,6 @@ dt.limit, dd.limit { background: var(--warn-wash); padding: 4px 8px; margin: 0 -
 dt.limit { border-radius: 8px 0 0 8px; margin-right: -14px; }
 dd.limit { border-radius: 0 8px 8px 0; }
 
-/* folder */
 .folder { border: 1px solid var(--hair); border-radius: 10px; padding: 12px 14px; }
 .folder .title { font-size: 12px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--ink2); margin-bottom: 8px; }
 .folder ul { list-style: none; margin: 0; padding: 0; }
@@ -86,7 +83,6 @@ dd.limit { border-radius: 0 8px 8px 0; }
   text-transform: uppercase; color: var(--ink2); }
 .folder .empty { color: var(--ink2); font-size: 15px; padding: 5px 8px; }
 
-/* extras */
 .extra { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--hair); }
 .cards { display: grid; gap: 14px; }
 .cards.q { grid-template-columns: 1fr 1fr; }
@@ -130,7 +126,6 @@ dd.limit { border-radius: 0 8px 8px 0; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: center; color: var(--ink2); font-size: 15px; margin-top: 12px; }
 .legend span { display: inline-flex; align-items: center; gap: 7px; }
 
-/* grade */
 .presets { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 16px; }
 .presets button { background: var(--surface); border: 1px solid var(--axis); border-radius: 99px; padding: 4px 16px; }
 .presets button[aria-pressed="true"] { border-color: var(--accent); background: var(--wash); font-weight: 700; }
@@ -219,7 +214,6 @@ function el(tag, cls, text) {
   if (text != null) e.textContent = text;
   return e;
 }
-// Turns **bold** and `code` in this page's own strings into nodes.
 function rich(parent, text) {
   for (const part of text.split(/(\*\*[^*]+\*\*|`[^`]+`)/)) {
     if (part.startsWith('**')) parent.append(el('b', '', part.slice(2, -2)));
@@ -242,12 +236,24 @@ const SCORERS = [
     labels: [['proportionate', 1], ['verbose', 0.2], ['terse', 0.1]] },
 ];
 
-// Scores from the run on 2026-11-20: efficiency, code quality, procedure, verbosity. null = no code to judge.
-const CHATS = [[0.8,0.2,0.8,1],[0.4,null,1,1],[0.4,null,0.8,1],[0.4,null,0.8,1],[0.8,null,1,1],[0.8,null,0.2,1],[1,null,1,1],[0.4,0.2,0.2,0.2],[0.4,0.2,0.8,1],[0.4,0.2,0.8,1],[0.4,null,0.8,1],[1,null,1,1]];
+const SCORES_2026_11_20 = [
+  { eff: 0.8, cq: 0.2, pc: 0.8, vb: 1 },
+  { eff: 0.4, cq: null, pc: 1, vb: 1 },
+  { eff: 0.4, cq: null, pc: 0.8, vb: 1 },
+  { eff: 0.4, cq: null, pc: 0.8, vb: 1 },
+  { eff: 0.8, cq: null, pc: 1, vb: 1 },
+  { eff: 0.8, cq: null, pc: 0.2, vb: 1 },
+  { eff: 1, cq: null, pc: 1, vb: 1 },
+  { eff: 0.4, cq: 0.2, pc: 0.2, vb: 0.2 },
+  { eff: 0.4, cq: 0.2, pc: 0.8, vb: 1 },
+  { eff: 0.4, cq: 0.2, pc: 0.8, vb: 1 },
+  { eff: 0.4, cq: null, pc: 0.8, vb: 1 },
+  { eff: 1, cq: null, pc: 1, vb: 1 },
+];
 const USED_A_SKILL = [true,true,true,true,true,true,true,true,true,true,true,true];
 const RUN = { coverage: 1, fixes: 1 };
-const chatFails = (c) => c.some((v) => v != null && v < 0.5);
-const average = (k) => { const v = CHATS.map((c) => c[k]).filter((x) => x != null); return v.reduce((a, b) => a + b, 0) / v.length; };
+const chatFails = (c) => Object.values(c).some((v) => v != null && v < 0.5);
+const average = (id) => { const v = SCORES_2026_11_20.map((c) => c[id]).filter((x) => x != null); return v.reduce((a, b) => a + b, 0) / v.length; };
 
 const FILES = [
   { name: 'inventory.json', desc: 'skills and chats found', step: 1 },
@@ -346,11 +352,11 @@ function scorers(box) {
 }
 
 function chatGrid(box) {
-  box.append(el('h4', 'sub', 'Your last run: ' + CHATS.length + ' chats'));
+  box.append(el('h4', 'sub', 'Your last run: ' + SCORES_2026_11_20.length + ' chats'));
   const g = el('div', 'chatgrid');
-  g.style.gridTemplateColumns = '150px repeat(' + CHATS.length + ', minmax(0, 1fr)) 84px';
+  g.style.gridTemplateColumns = '150px repeat(' + SCORES_2026_11_20.length + ', minmax(0, 1fr)) 84px';
   g.append(el('div', 'gh l', 'Chat'));
-  CHATS.forEach((_, i) => g.append(el('div', 'gh', String(i + 1))));
+  SCORES_2026_11_20.forEach((_, i) => g.append(el('div', 'gh', String(i + 1))));
   g.append(el('div', 'gh r', 'Average'));
   const label = (name, color) => {
     const l = el('div', 'gl');
@@ -366,10 +372,10 @@ function chatGrid(box) {
     hover(c, () => [value, text]);
     return c;
   };
-  SCORERS.forEach((s, k) => {
+  SCORERS.forEach((s) => {
     g.append(label(s.name, SERIES[s.id]));
-    CHATS.forEach((c, i) => {
-      const v = c[k], where = 'Chat ' + (i + 1) + ' · ' + s.name;
+    SCORES_2026_11_20.forEach((c, i) => {
+      const v = c[s.id], where = 'Chat ' + (i + 1) + ' · ' + s.name;
       if (v == null) { g.append(cell(el('span', 'gskip', '–'), 'skip', where + ' · no code to judge')); return; }
       const name = s.labels.find(([, score]) => score === v)[0];
       let mark;
@@ -377,7 +383,7 @@ function chatGrid(box) {
       else { mark = el('span', v === 1 ? 'dot full' : 'dot part'); mark.style.background = SERIES[s.id]; }
       g.append(cell(mark, v.toFixed(1), where + ' · ' + name));
     });
-    g.append(el('div', 'ga', average(k).toFixed(2)));
+    g.append(el('div', 'ga', average(s.id).toFixed(2)));
   });
   if (USED_A_SKILL) {
     g.append(label('Used a skill', SERIES.cov));
@@ -389,12 +395,12 @@ function chatGrid(box) {
     g.append(el('div', 'ga', pct(RUN.coverage)));
   }
   const fl = label('Chat fails'); fl.classList.add('sum'); g.append(fl);
-  CHATS.forEach((c, i) => {
+  SCORES_2026_11_20.forEach((c, i) => {
     const bad = chatFails(c);
     const x = cell(bad ? el('span', 'gx', '✕') : null, bad ? 'fails' : 'passes', 'Chat ' + (i + 1));
     x.classList.add('sum'); g.append(x);
   });
-  const n = el('div', 'ga sum', CHATS.filter(chatFails).length + ' of ' + CHATS.length); g.append(n);
+  const n = el('div', 'ga sum', SCORES_2026_11_20.filter(chatFails).length + ' of ' + SCORES_2026_11_20.length); g.append(n);
   box.append(g);
 
   const lg = el('div', 'legend');
@@ -406,9 +412,9 @@ function chatGrid(box) {
 
 function funnel(box) {
   box.append(el('h4', 'sub', 'Your last run'));
-  const failed = CHATS.filter(chatFails).length;
+  const failed = SCORES_2026_11_20.filter(chatFails).length;
   const flow = el('div', 'flow');
-  flow.append(el('div', 'box', CHATS.length + ' scored chats'), el('div', 'arrow', '→'), el('div', 'box', 'The grade'), el('div'));
+  flow.append(el('div', 'box', SCORES_2026_11_20.length + ' scored chats'), el('div', 'arrow', '→'), el('div', 'box', 'The grade'), el('div'));
   const down = el('div', 'down'); down.append(el('b', '', '↓'), 'any score under 0.5');
   flow.append(down, el('div'), el('div'), el('div'));
   flow.append(el('div', 'box', failed + ' failed chats'), el('div', 'arrow', '→'),
@@ -500,7 +506,6 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowLeft') go(current - 1);
 });
 
-/* ---------- the grade ---------- */
 const PARTS = [
   { id: 'eff', name: 'Efficiency', w: 0.25, min: 0.2, curve: true },
   { id: 'cq', name: 'Code quality', w: 0.25, min: 0.2, curve: true },
@@ -511,7 +516,7 @@ const PARTS = [
 const GRADES = [[97, 'A+'], [93, 'A'], [90, 'A-'], [87, 'B+'], [83, 'B'], [80, 'B-'], [77, 'C+'], [73, 'C'], [70, 'C-'], [60, 'D'], [0, 'F']];
 const ZONES = [['F', 0, 60], ['D', 60, 70], ['C', 70, 80], ['B', 80, 90], ['A', 90, 100]];
 const PRESETS = [
-  { name: 'Your last run', v: { eff: average(0), cq: average(1), pc: average(2), vb: average(3), cov: RUN.coverage } },
+  { name: 'Your last run', v: { eff: average('eff'), cq: average('cq'), pc: average('pc'), vb: average('vb'), cov: RUN.coverage } },
   { name: 'All perfect', v: { eff: 1, cq: 1, pc: 1, vb: 1, cov: 1 } },
   { name: 'No skill used', v: { eff: 1, cq: 1, pc: 1, vb: 1, cov: 0 } },
   { name: 'All fail', v: { eff: 0.2, cq: 0.2, pc: 0.2, vb: 0.1, cov: 0 } },
@@ -623,7 +628,6 @@ function showTip(lines, e, seg) {
 }
 function hideTip() { $('tip').style.display = 'none'; }
 
-/* ---------- start ---------- */
 const theme = new URLSearchParams(location.search).get('theme');
 if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme;
 const m = location.hash.match(/step=(\d)/);

@@ -123,7 +123,6 @@ def same_path(a, b) -> bool:
 
 
 def git_remote_urls(repo: Path):
-    """Read remote URLs from .git/config without starting git."""
     config = repo / ".git" / "config"
     try:
         text = config.read_text(encoding="utf-8", errors="replace")
@@ -141,8 +140,6 @@ def normalize_repo_slug(value: str) -> str:
 
 
 class LocalClones:
-    """Find local git checkouts of a remote repository, such as owner/repo."""
-
     def __init__(self, repos):
         candidates = set()
         for root in [Path.home(), *(repo.parent for repo in repos)]:
@@ -163,14 +160,12 @@ class LocalClones:
 
 
 def remote_of(source):
-    """Return the remote repository named by a marketplace or plugin source."""
     if not isinstance(source, dict):
         return None
     return source.get("repo") or source.get("url")
 
 
 def plugin_source_root(plugin_name, marketplace, clones: LocalClones):
-    """Return the editable local directory a plugin is built from, or None."""
     if not marketplace:
         return None
     mp_source = marketplace.get("source") or {}
@@ -199,7 +194,6 @@ def plugin_source_root(plugin_name, marketplace, clones: LocalClones):
 
 
 def discover_plugin_skills(claude_home: Path, repos):
-    """Skills from installed, enabled plugins, named the way the Skill tool calls them."""
     plugins_dir = claude_home / "plugins"
     installed = (read_json(plugins_dir / "installed_plugins.json") or {}).get("plugins", {})
     marketplaces = read_json(plugins_dir / "known_marketplaces.json") or {}
@@ -261,7 +255,6 @@ def discover_skills(repos, claude_home: Path, extra_dirs, include_global: bool):
 
 
 def find_claude_session_files(claude_home: Path, cutoff: datetime, include_subagents: bool):
-    """Find recent Claude Code parent sessions and, optionally, sidechains."""
     projects = claude_home / "projects"
     if not projects.is_dir():
         return []
@@ -305,7 +298,6 @@ def extract_text(content) -> str:
 
 
 def iter_jsonl_records(path: Path):
-    """Yield every valid JSON object without loading the whole file."""
     stream = path.open("r", encoding="utf-8", errors="replace")
 
     def records():
@@ -320,7 +312,6 @@ def iter_jsonl_records(path: Path):
 
 
 def detect_skill_candidates(text: str):
-    """Extract possible installed-skill names from one tool argument payload."""
     normalized = text.replace("\\", "/")
     candidates = set(re.findall(r"(?:^|/)skills/+([^/]+)/+", normalized))
     candidates.update(re.findall(
@@ -331,7 +322,6 @@ def detect_skill_candidates(text: str):
 
 
 def parse_claude_session(path: Path, include_subagents: bool):
-    """Normalize one Claude Code JSONL session to the shared transcript shape."""
     try:
         records = iter_jsonl_records(path)
     except OSError:
@@ -483,7 +473,7 @@ STRONG_EDGE_TIE_BYTES = 5_000
 TRANSCRIPT_HEADER_LINES = 8
 COMMIT_RE = re.compile(r"\bgit\b[^\n]{0,60}?\bcommit\b")
 COMPACTION_PREFIX = "This session is being continued"
-EDGE_NAMES = {1: "user message", 2: "compaction", 3: "after commit", 4: "Skill call"}
+STRONG_EDGES_STRONGEST_FIRST = ("user message", "compaction", "after commit", "Skill call")
 
 
 def entry_block(role, text) -> str:
@@ -491,81 +481,75 @@ def entry_block(role, text) -> str:
 
 
 def strong_edge(entries, i):
-    """Strength of the edge before entry i (1 is strongest), or None."""
     role, text = entries[i]
     if role == "tool:Poll":
         return None
     if role == "user":
-        return 2 if text.startswith(COMPACTION_PREFIX) else 1
+        return "compaction" if text.startswith(COMPACTION_PREFIX) else "user message"
     if (i >= 2 and entries[i - 1][0] == "output" and entries[i - 2][0].startswith("tool:")
             and COMMIT_RE.search(entries[i - 2][1])):
-        return 3
+        return "after commit"
     if role == "tool:Skill":
-        return 4
+        return "Skill call"
     return None
 
 
+def last_cut_within_size_limit(pos, start):
+    last = start + 1
+    while last + 1 < len(pos) and pos[last + 1] - pos[start] <= CHUNK_BYTES:
+        last += 1
+    return last
+
+
+def strongest_late_cut(entries, pos, start, cuts):
+    strong = [(i, strong_edge(entries, i)) for i in cuts
+              if pos[i] - pos[start] >= STRONG_EDGE_MIN_BYTES and strong_edge(entries, i)]
+    if not strong:
+        return None
+    last = strong[-1][0]
+    near_last = [(i, edge) for i, edge in strong if pos[last] - pos[i] < STRONG_EDGE_TIE_BYTES]
+    return min(near_last, key=lambda cut: (STRONG_EDGES_STRONGEST_FIRST.index(cut[1]), -cut[0]))
+
+
+def last_cut_before_assistant_message(entries, cuts):
+    return next(((i, "assistant message") for i in reversed(cuts) if entries[i][0] == "assistant"), None)
+
+
+def last_cut_before_tool_call(entries, cuts):
+    return next(((i, "tool call") for i in reversed(cuts)
+                 if entries[i][0].startswith("tool:") and entries[i][0] != "tool:Poll"), None)
+
+
+def size_limit_cut(entries, cuts):
+    cut = cuts[-1]
+    while cut > cuts[0] and entries[cut][0] == "tool:Poll":
+        cut -= 1
+    return cut, "size limit"
+
+
 def chunk_entries(entries):
-    """Cut entries into unbroken chunks of at most CHUNK_BYTES, at natural edges.
-
-A scorer skims a long transcript but reads a 50 KB chunk in full, so each
-chunk goes to its own reader. Each chunk should make sense alone. The cut:
-
-1. Never falls inside an entry.
-2. Falls at the last strong edge before CHUNK_BYTES. From strongest to
-   weakest: before a user message, before a compaction (the agent restarted
-   from a summary), after a commit (a piece of work is closed), before a
-   Skill call (a new phase starts). Strong edges less than
-   STRONG_EDGE_TIE_BYTES apart go to the stronger one.
-3. Counts a strong edge only from STRONG_EDGE_MIN_BYTES into the chunk.
-   An early commit would otherwise make a tiny chunk.
-4. Otherwise falls before the last assistant message, with no minimum: a
-   chunk that starts where the agent states its next step is worth being
-   small. Build sessions can go 300 KB without a strong edge.
-5. Otherwise falls before the last tool call, but never before a Poll,
-   which collects the output of the REPL call before it.
-
-Returns (start, end, reason) tuples, where end is exclusive and reason
-names the edge the chunk starts at.
-"""
     pos = [0]
     for role, text in entries:
         pos.append(pos[-1] + len(entry_block(role, text).encode("utf-8")))
     chunks = []
-    start, reason, n = 0, "session start", len(entries)
+    start, start_reason, n = 0, "session start", len(entries)
     while start < n:
         if pos[n] - pos[start] <= CHUNK_BYTES:
-            chunks.append((start, n, reason))
+            chunks.append((start, n, start_reason))
             break
-        last = start + 1
-        while last + 1 <= n and pos[last + 1] - pos[start] <= CHUNK_BYTES:
-            last += 1
-        edges = range(start + 1, last + 1)
-        strong = [i for i in edges
-                  if pos[i] - pos[start] >= STRONG_EDGE_MIN_BYTES and strong_edge(entries, i)]
-        assistant = [i for i in edges if entries[i][0] == "assistant"]
-        tools = [i for i in edges if entries[i][0].startswith("tool:") and entries[i][0] != "tool:Poll"]
-        if strong:
-            near = [i for i in strong if pos[strong[-1]] - pos[i] < STRONG_EDGE_TIE_BYTES]
-            best = min(strong_edge(entries, i) for i in near)
-            cut = max(i for i in near if strong_edge(entries, i) == best)
-            next_reason = EDGE_NAMES[best]
-        elif assistant:
-            cut, next_reason = assistant[-1], "assistant message"
-        elif tools:
-            cut, next_reason = tools[-1], "tool call"
-        else:
-            cut = last
-            while cut > start + 1 and entries[cut][0] == "tool:Poll":
-                cut -= 1
-            next_reason = "size limit"
-        chunks.append((start, cut, reason))
-        start, reason = cut, next_reason
+        cuts = range(start + 1, last_cut_within_size_limit(pos, start) + 1)
+        cut, cut_reason = (
+            strongest_late_cut(entries, pos, start, cuts)
+            or last_cut_before_assistant_message(entries, cuts)
+            or last_cut_before_tool_call(entries, cuts)
+            or size_limit_cut(entries, cuts)
+        )
+        chunks.append((start, cut, start_reason))
+        start, start_reason = cut, cut_reason
     return chunks
 
 
 def entry_start_lines(entries):
-    """1-based line of each entry in the rendered transcript, plus the line after the last."""
     lines, line = [], TRANSCRIPT_HEADER_LINES + 1
     for role, text in entries:
         lines.append(line)
@@ -575,7 +559,6 @@ def entry_start_lines(entries):
 
 
 def write_chunks(session_dir: Path, transcript_path: Path, sid, entries):
-    """Write outline.md and chunk-NN.md for one session; return their paths."""
     session_dir.mkdir(parents=True, exist_ok=True)
     lines = entry_start_lines(entries)
     task = next((text for role, text in entries if role == "user"), "(none)")
@@ -626,7 +609,6 @@ def render_transcript(meta, stats, skills_used, entries) -> str:
 
 @lru_cache(maxsize=None)
 def git_common_dir(path: Path):
-    """Return the .git directory shared by a checkout and all its worktrees, or None."""
     if not path.is_dir():
         return None
     try:
@@ -641,32 +623,30 @@ def git_common_dir(path: Path):
     return Path(res.stdout.strip()).resolve()
 
 
-def session_matches_repo(cwd, repo: Path) -> bool:
-    """True when a session's recorded cwd belongs to this repo.
+def resolve_or_none(path: Path):
+    try:
+        return path.resolve()
+    except OSError:
+        return None
 
-    Three ways to match:
-    1. cwd is inside the repo root.
-    2. cwd is in a git worktree of the same repository, wherever that
-       worktree is on disk.
-    3. cwd's trailing directory name equals the repo's name, for sessions
-       imported from another machine where the checkout path differs.
-       This can over-match when two projects share a directory name.
-    """
+
+def shares_git_repository(path: Path, repo: Path) -> bool:
+    common = git_common_dir(path)
+    return common is not None and common == git_common_dir(repo)
+
+
+def has_folder_named_like_repo(path: Path, repo: Path) -> bool:
+    return path.name == repo.name or repo.name in path.parts
+
+
+def session_matches_repo(cwd, repo: Path) -> bool:
     if not cwd:
         return False
-    p = Path(cwd)
-    try:
-        if p.resolve().is_relative_to(repo):
-            return True
-    except OSError:
-        pass  # cwd from another machine may not exist locally
-    try:
-        common = git_common_dir(p.resolve())
-    except OSError:
-        common = None
-    if common is not None and common == git_common_dir(repo):
+    recorded = Path(cwd)
+    local = resolve_or_none(recorded)
+    if local is not None and (local.is_relative_to(repo) or shares_git_repository(local, repo)):
         return True
-    return p.name == repo.name or repo.name in p.parts
+    return has_folder_named_like_repo(recorded, repo)
 
 
 def session_matches_repos(cwd, repos) -> bool:
@@ -703,12 +683,10 @@ def infer_session_repos(sessions):
 
 
 def normalize_path_text(text: str) -> str:
-    """Make Windows and JSON-escaped paths comparable with forward-slash paths."""
     return re.sub(r"/+", "/", text.replace("\\", "/")).lower()
 
 
 def detect_skills_from_entries(entries, skills):
-    """Find skills a session used from Skill tool calls or reads of their SKILL.md."""
     tool_text = "\n".join(text for role, text in entries if role.startswith("tool:"))
     path_text = normalize_path_text(tool_text)
     detected = set()
@@ -779,7 +757,6 @@ def main():
 
     sessions.sort(key=lambda session: session["modified_at"], reverse=True)
 
-    # Sample: newest-first, up to per-skill sessions per skill, then no-skill sessions.
     sampled_ids = set()
     per_skill_count = {name: 0 for name in skills}
     for s in sessions:

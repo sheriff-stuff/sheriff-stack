@@ -68,7 +68,6 @@ function parseArgs(argv) {
   return args;
 }
 
-// The files of a skill, as one hash. Names that start with a dot, and folders that tools fill, are not the skill.
 function skillHash(dir) {
   const hash = crypto.createHash('sha1');
   const walk = (rel) => {
@@ -261,7 +260,6 @@ const PROBE = [
 const sha = (file) => crypto.createHash('sha1').update(fs.readFileSync(file)).digest('hex');
 const pngSize = (file) => { const b = fs.readFileSync(file); return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) }; };
 
-// One page of every screenshot, three across, for a look at all parts at once.
 function sheetHtml(shotDir, names) {
   const W = 520, tiles = names.map((name) => { const s = pngSize(path.join(shotDir, name)); return { name, h: Math.round(s.h * W / s.w) }; });
   let height = 16;
@@ -347,7 +345,6 @@ function build(args) {
     fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 
-  // --skill offers a page only when its last build was the one that the person saw.
   const finished = args.open && !result.errors.length;
   const trailFile = path.join(outDir, 'trail.json'), trail = readTrail(trailFile);
   if (trail) fs.writeFileSync(trailFile, JSON.stringify({ ...trail, finished }, null, 2) + '\n');
