@@ -274,13 +274,16 @@ def page_script(card_data: str) -> str:
   var CARD = __CARD__;
   var CLAMP = __CLAMP__;
 
-  // scrollHeight is the full content height whether or not the view is
-  // currently clamped, so this measures the same either way. Only diffs that
-  // actually overflow get clamped, so short ones never pick up the fade.
+  var MIN_HIDDEN_PX = 24;
+
+  function isWorthCollapsing(view) {
+    return view.scrollHeight > CLAMP + MIN_HIDDEN_PX;
+  }
+
   function syncToggle(wrap, button) {
     var view = wrap.querySelector('.diff-view');
     if (!view) return;
-    var overflowing = view.scrollHeight > CLAMP + 24;
+    var overflowing = isWorthCollapsing(view);
     wrap.dataset.overflowing = overflowing ? 'true' : 'false';
     button.hidden = !overflowing;
   }

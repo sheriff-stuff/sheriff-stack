@@ -20,6 +20,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
+from typing import NamedTuple
 
 MAX_MSG_CHARS = 1500
 MAX_TOOL_CHARS = 500
@@ -480,9 +481,13 @@ def entry_block(role, text) -> str:
     return f"[{role}] {text}\n\n"
 
 
+def collects_earlier_output(entry) -> bool:
+    return entry[0] == "tool:Poll"
+
+
 def strong_edge(entries, i):
     role, text = entries[i]
-    if role == "tool:Poll":
+    if collects_earlier_output(entries[i]):
         return None
     if role == "user":
         return "compaction" if text.startswith(COMPACTION_PREFIX) else "user message"
@@ -517,39 +522,23 @@ def last_cut_before_assistant_message(entries, cuts):
 
 def last_cut_before_tool_call(entries, cuts):
     return next(((i, "tool call") for i in reversed(cuts)
-                 if entries[i][0].startswith("tool:") and entries[i][0] != "tool:Poll"), None)
+                 if entries[i][0].startswith("tool:") and not collects_earlier_output(entries[i])), None)
 
 
 def size_limit_cut(entries, cuts):
     cut = cuts[-1]
-    while cut > cuts[0] and entries[cut][0] == "tool:Poll":
+    while cut > cuts[0] and collects_earlier_output(entries[cut]):
         cut -= 1
     return cut, "size limit"
 
 
-def chunk_entries(entries):
-    """Cut entries into unbroken chunks of at most CHUNK_BYTES, at natural edges.
+class Chunk(NamedTuple):
+    start: int
+    exclusive_end: int
+    start_reason: str
 
-A scorer skims a long transcript but reads a 50 KB chunk in full, so each
-chunk goes to its own reader. Each chunk should make sense alone. The cut:
 
-1. Never falls inside an entry.
-2. Falls at the last strong edge before CHUNK_BYTES. From strongest to
-   weakest: before a user message, before a compaction (the agent restarted
-   from a summary), after a commit (a piece of work is closed), before a
-   Skill call (a new phase starts). Strong edges less than
-   STRONG_EDGE_TIE_BYTES apart go to the stronger one.
-3. Counts a strong edge only from STRONG_EDGE_MIN_BYTES into the chunk.
-   An early commit would otherwise make a tiny chunk.
-4. Otherwise falls before the last assistant message, with no minimum: a
-   chunk that starts where the agent states its next step is worth being
-   small. Build sessions can go 300 KB without a strong edge.
-5. Otherwise falls before the last tool call, but never before a Poll,
-   which collects the output of the REPL call before it.
-
-Returns (start, end, reason) tuples, where end is exclusive and reason
-names the edge the chunk starts at.
-"""
+def chunk_entries(entries) -> list[Chunk]:
     pos = [0]
     for role, text in entries:
         pos.append(pos[-1] + len(entry_block(role, text).encode("utf-8")))
@@ -557,7 +546,7 @@ names the edge the chunk starts at.
     start, start_reason, n = 0, "session start", len(entries)
     while start < n:
         if pos[n] - pos[start] <= CHUNK_BYTES:
-            chunks.append((start, n, start_reason))
+            chunks.append(Chunk(start, n, start_reason))
             break
         cuts = range(start + 1, last_cut_within_size_limit(pos, start) + 1)
         cut, cut_reason = (
@@ -566,7 +555,7 @@ names the edge the chunk starts at.
             or last_cut_before_tool_call(entries, cuts)
             or size_limit_cut(entries, cuts)
         )
-        chunks.append((start, cut, start_reason))
+        chunks.append(Chunk(start, cut, start_reason))
         start, start_reason = cut, cut_reason
     return chunks
 
@@ -662,16 +651,6 @@ def has_folder_named_like_repo(path: Path, repo: Path) -> bool:
 
 
 def session_matches_repo(cwd, repo: Path) -> bool:
-    """True when a session's recorded cwd belongs to this repo.
-
-    Three ways to match:
-    1. cwd is inside the repo root.
-    2. cwd is in a git worktree of the same repository, wherever that
-       worktree is on disk.
-    3. cwd contains a folder with the repo's name, for sessions
-       imported from another machine where the checkout path differs.
-       This can over-match when two projects share a directory name.
-    """
     if not cwd:
         return False
     recorded = Path(cwd)

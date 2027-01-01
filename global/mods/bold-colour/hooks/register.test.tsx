@@ -16,6 +16,12 @@ test('a line with a bold term is split into coloured parts', () => {
   expect(line?.kind === 'line' && line.parts.map((p) => [p.kind, p.isBold])).toEqual([['text', true], ['text', false]])
 })
 
+test('table rows, quotes and bold inside code are left to Markdown', () => {
+  for (const line of ['| **a** | b |', '> **a** b', 'run `**a**` now']) {
+    expect(segments(line)).toEqual([{ kind: 'markdown', text: line }])
+  }
+})
+
 test('a bold link keeps its address and is marked bold', () => {
   const list = segments('- Read the **[docs](https://example.com/a)** for more.')
   const line = list[0]
