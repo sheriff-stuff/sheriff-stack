@@ -74,9 +74,9 @@ export function warpUrl(href: string): string {
   return url
 }
 
-// Relative paths found to exist. A miss is checked again on the next render, since the file may
-// be written after the message that names it.
-const seen = new Set<string>()
+// A miss is checked again on the next render, since the file may be written after the message
+// that names it.
+const knownExistingPaths = new Set<string>()
 
 export const register: Register = (on) => {
   let isInWarp = false
@@ -92,13 +92,13 @@ export const register: Register = (on) => {
     const rootDir = root.replace(/[\\/]$/, '')
     await Promise.all(
       relativeCandidates(e.props.text)
-        .filter((rel) => !seen.has(rel))
+        .filter((rel) => !knownExistingPaths.has(rel))
         .map(async (rel) => {
-          if (await $.fs.exists(`${rootDir}\\${rel.replace(/\//g, '\\')}`).catch(() => false)) seen.add(rel)
+          if (await $.fs.exists(`${rootDir}\\${rel.replace(/\//g, '\\')}`).catch(() => false)) knownExistingPaths.add(rel)
         }),
     )
     const isWarp = isInWarp && e.surface === 'terminal' && !e.props.isSummary
-    const text = linkify(e.props.text, root, home, seen, isWarp)
+    const text = linkify(e.props.text, root, home, knownExistingPaths, isWarp)
     const links = isWarp ? fileLinks(text) : []
     if (links.length === 0) return next({ ...e, props: { ...e.props, text } })
 
