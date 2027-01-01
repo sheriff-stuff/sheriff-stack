@@ -421,13 +421,13 @@ window.addEventListener('error', function (e) { TRAIL.errors.push(e.message); })
   parts.forEach(function (p) { (p.rows || []).forEach(function (r) { if (r[2]) flags[r[2]] = 1; }); });
   if (flags.limit) keyItem(el('b', '', '⚠'), 'a limit that the skill states');
   if (flags.gap) keyItem(el('b', '', '?'), 'a gap: the skill\'s files do not say');
-  // A shot can set the state that render() reads, or operate the drawn block. The part is drawn again only for the first.
   function shoot(i, j, k) {
     go(i);
     var box = document.querySelectorAll('#detail .block > .body')[j], before = box && box.innerHTML;
     try { parts[i].blocks[j].shots[k](box); }
     catch (e) { TRAIL.errors.push('parts[' + i + '].blocks[' + j + '].shots[' + k + ']: ' + (e && e.message || e)); return; }
-    if (document.querySelectorAll('#detail .block > .body')[j] === box && box.innerHTML === before) go(i);
+    var drawnBlockChanged = document.querySelectorAll('#detail .block > .body')[j] !== box || box.innerHTML !== before;
+    if (!drawnBlockChanged) go(i);
   }
   var m = location.hash.match(/part=(\d+)/), shot = location.hash.match(/shot=(\d+)\.(\d+)/);
   var start = m ? Math.min(Number(m[1]), parts.length - 1) : 0;
