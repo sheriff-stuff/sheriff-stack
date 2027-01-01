@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<style>
+:root { color-scheme: dark; --page: #191714; --wash: #24211c; --ink: #ece6da; --soft: #a9a194; --rule: #453f36; --lane: #5d5649; --accent: #f0907c; --dot: #b8442f; }
+* { box-sizing: border-box; }
+html, body { background: var(--page); }
+body { margin: 0 auto; max-width: 60rem; padding: 2.5rem 1.25rem 5rem; color: var(--ink); font: 17px/1.6 system-ui, sans-serif; }
+h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 .6rem; text-wrap: balance; }
+h2 { font-size: 1.3rem; line-height: 1.3; margin: 2.6rem 0 .5rem; }
+p, li { max-width: 44rem; overflow-wrap: anywhere; }
+a { color: var(--accent); text-underline-offset: .15em; }
+.lead { font-size: 1.15rem; }
+.src { font-size: .85rem; color: var(--soft); margin: .2rem 0; }
+.scroll, pre { overflow-x: auto; }
+#map { margin: 1.8rem 0; }
+#map svg { display: block; width: 100%; height: auto; }
+#map figcaption { font-size: .85rem; color: var(--soft); margin-top: .5rem; }
+code, pre { font-family: ui-monospace, Consolas, monospace; font-size: .88em; }
+pre { background: var(--wash); border-left: 3px solid var(--rule); padding: .7rem .9rem; line-height: 1.5; }
+pre code { font-size: 1em; }
+ol.steps { padding-left: 1.8rem; }
+ol.steps > li { margin: 1.1rem 0; scroll-margin-top: 1rem; }
+ol.steps > li::marker { color: var(--accent); font-weight: 700; }
+table { border-collapse: collapse; width: 100%; font-size: .92rem; }
+th, td { text-align: left; vertical-align: top; padding: .45rem .8rem .45rem 0; border-bottom: 1px solid var(--rule); }
+th { color: var(--soft); font-weight: 400; }
+</style>
+</head>
+<body>
+<h1>{{TITLE}}</h1>
+<p class="lead">{{THE SHORT ANSWER, under 50 words}}</p>
+<p>{{WHAT THE THING IS, and the example the map follows}}</p>
+
+<figure id="map"><div class="scroll"></div><figcaption>Solid lines are requests and dashed lines are replies. Click a number to jump to its step. On a narrow screen, drag the map sideways.</figcaption></figure>
+
+<!-- One h2 and one ol.steps for each phase. The script numbers the steps to match the map. -->
+<h2>{{PHASE}}</h2>
+<ol class="steps">
+  <li><b>{{WHAT HAPPENS}}</b>
+    <p>{{HOW IT WORKS}}</p>
+    <pre><code>{{A REAL VALUE, where it helps}}</code></pre>
+    <p class="src"><a href="{{LINK}}">{{what the lines do}}</a> in {{file}} · <a href="{{LINK}}">{{what the lines do}}</a> in {{file}}</p></li>
+</ol>
+
+<h2>Why it is built this way</h2>
+{{REASONS}}
+
+<h2>What has not been checked</h2>
+{{LIST}}
+
+<script>
+// The route map is drawn from this. Keep a part's name or note under 18 characters and a label under 22.
+const route = {
+  // Left to right, in the order the route first reaches them. note: where the part runs, or what it is.
+  parts: [{ name: 'You', note: 'your browser' }, { name: '{{PART}}', note: '{{NOTE}}' }],
+  // from and to are part names. The same name in both is work done inside that part.
+  // back: true answers an earlier arrow. A model's reply is one, even when it asks for a tool.
+  phases: [{ name: '{{PHASE}}', steps: [{ from: 'You', to: '{{PART}}', label: '{{LABEL}}', back: false }] }],
+};
+
+{
+  const box = document.querySelector('#map .scroll');
+  try {
+    const GAP = 170, ROW = 44, TOP = 52, width = route.parts.length * GAP;
+    const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+    const x = name => {
+      const i = route.parts.findIndex(p => p.name === name);
+      if (i < 0) throw new Error(`no part is named "${name}"`);
+      return GAP * (i + .5);
+    };
+    const text = (x, y, s, size, fill = '--ink', anchor = 'middle') =>
+      `<text x="${x}" y="${y}" font-size="${size}" text-anchor="${anchor}" style="fill:var(${fill});stroke:var(--wash);stroke-width:5px;paint-order:stroke">${esc(s)}</text>`;
+    let y = TOP, n = 0, bands = '', strips = '', rows = '';
+    for (const phase of route.phases) {
+      const height = phase.steps.length * ROW + 36;
+      bands += `<rect y="${y}" width="${width}" height="${height}" style="fill:var(--wash)"/>`;
+      // Painted over the lanes, so no line runs through the phase's name.
+      strips += `<rect y="${y}" width="${width}" height="26" style="fill:var(--wash)"/>` + text(12, y + 18, phase.name, 13, '--soft', 'start');
+      phase.steps.forEach((step, i) => {
+        const a = x(step.from), b = x(step.to), at = y + 54 + i * ROW, way = Math.sign(b - a);
+        n++;
+        if (way) {
+          rows += `<line x1="${a + way * 13}" y1="${at}" x2="${b - way * 2}" y2="${at}" marker-end="url(#tip)" style="stroke:var(--ink)"${step.back ? ' stroke-dasharray="5 4"' : ''}/>`;
+          rows += text((a + b) / 2, at - 8, step.label, 13);
+        } else {
+          const left = a > width - GAP;
+          rows += text(a + (left ? -18 : 18), at + 5, step.label, 13, '--ink', left ? 'end' : 'start');
+        }
+        rows += `<a href="#step-${n}" aria-label="Step ${n}: ${esc(step.label)}"><circle cx="${a}" cy="${at}" r="11" style="fill:var(--dot)"/><text x="${a}" y="${at + 4}" font-size="12" text-anchor="middle" fill="#fff">${n}</text></a>`;
+      });
+      y += height + 4;
+    }
+    const lanes = route.parts.map(p => `<line x1="${x(p.name)}" y1="${TOP - 6}" x2="${x(p.name)}" y2="${y}" style="stroke:var(--lane)"/>`
+      + `<text x="${x(p.name)}" y="18" font-size="16" text-anchor="middle" style="fill:var(--ink)">${esc(p.name)}</text>`
+      + `<text x="${x(p.name)}" y="36" font-size="12" text-anchor="middle" style="fill:var(--soft)">${esc(p.note || '')}</text>`).join('');
+    box.innerHTML = `<svg viewBox="0 0 ${width} ${y}" style="min-width:${width * .8}px" role="group" aria-label="Route map"><defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 1L9 5L0 9z" style="fill:var(--ink)"/></marker></defs>${bands}${lanes}${strips}${rows}</svg>`;
+
+    const items = [...document.querySelectorAll('ol.steps > li')];
+    items.forEach((li, i) => {
+      li.id = `step-${i + 1}`;
+      if (!li.previousElementSibling) li.parentElement.start = i + 1;
+    });
+    if (items.length !== n) throw new Error(`the map has ${n} steps and the page has ${items.length}`);
+
+    const shapes = [...box.querySelectorAll('svg > text, circle')].map(el => ({ el, r: el.getBBox() }));
+    shapes.forEach(({ el, r }, i) => {
+      if (r.x < 0 || r.x + r.width > width) throw new Error(`"${el.textContent}" runs off the map`);
+      const hit = shapes.slice(i + 1).find(({ r: q }) => r.x < q.x + q.width && q.x < r.x + r.width && r.y < q.y + q.height && q.y < r.y + r.height);
+      if (hit) throw new Error(`"${el.textContent || hit.el.textContent}" overlaps its neighbour: shorten it`);
+    });
+  } catch (error) {
+    box.insertAdjacentHTML('afterbegin', '<p role="alert"></p>');
+    box.firstChild.textContent = `Route map error: ${error.message}`;
+  }
+}
+</script>
+</body>
+</html>

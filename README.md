@@ -36,7 +36,7 @@ This gives you every skill in `skills/` and the output style in `output-styles/`
 | `handoff` | Turns the conversation into a document another agent can pick up |
 | `how` | Explains how code works and where things belong |
 | `why` | Explains why code is the way it is, with sources |
-| `teach` | Runs `how` and `why` and joins them into one explanation |
+| `teach` | Runs `how` and `why` and joins them into one HTML page with a route map at the top |
 | `skill-trail` | Draws a skill as a page you can click through |
 | `unslop` | Removes AI-sounding phrases from writing |
 | `wtf` | Asks the agent why it made its last choice |
