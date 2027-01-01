@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -314,6 +315,37 @@ class SkillDetectionTests(unittest.TestCase):
             self.tool_call("Read", file_path="/repo/.claude/skills/alpha/references/notes.md"),
             self.user_text("Base directory for this skill: /repo/.claude/skills/alpha"),
         ), [])
+
+
+class InventoryTests(unittest.TestCase):
+    def test_usage_totals_leave_out_skills_that_are_only_named(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo, claude_home, out = root / "repo", root / "claude-home", root / "out"
+            for name in ("alpha", "beta"):
+                write_skill(repo / ".claude" / "skills" / name / "SKILL.md")
+            calls = {
+                "ran": {"name": "Skill", "input": {"skill": "alpha"}},
+                "named": {"name": "Write", "input": {
+                    "file_path": "notes.md", "content": '{"name": "alpha"} .claude/skills/beta/SKILL.md'}},
+            }
+            for session_id, call in calls.items():
+                write_jsonl(claude_home / "projects" / "-repo" / f"{session_id}.jsonl", [{
+                    "type": "assistant", "sessionId": session_id, "cwd": str(repo), "uuid": session_id,
+                    "message": {"role": "assistant", "content": [{"type": "tool_use", **call}]},
+                }])
+
+            subprocess.run(
+                [sys.executable, str(Path(__file__).with_name("collect_sessions.py")),
+                 "--claude-home", str(claude_home), "--repo", str(repo), "--out", str(out)],
+                check=True, capture_output=True,
+            )
+            inventory = json.loads((out / "inventory.json").read_text(encoding="utf-8"))
+
+            self.assertEqual(inventory["skill_usage"], {"alpha": 1, "beta": 0})
+            self.assertEqual(inventory["stats"]["skills_used"], 1)
+            self.assertEqual({s["meta"]["id"]: s["skills_used"] for s in inventory["sessions"]},
+                             {"ran": ["alpha"], "named": []})
 
 
 class ClaudeSessionTests(unittest.TestCase):
