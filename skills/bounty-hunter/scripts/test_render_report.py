@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for bounty-hunter report rendering."""
 
+import re
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -93,6 +94,16 @@ class ReportRendererTests(unittest.TestCase):
         )
         self.assertIn("--diffs-font-family: var(--mono-font)", page)
         self.assertIn("--diffs-header-font-family: var(--mono-font)", page)
+
+    def test_long_diffs_collapse_at_the_same_height_in_css_and_script(self):
+        page = render_page({"scores": {"overall": 1.0}})
+
+        css_height = re.search(r"max-height: (\d+)px; overflow: hidden;", page)
+        script_height = re.search(r"var CLAMP = (\d+);", page)
+        self.assertIsNotNone(css_height)
+        self.assertIsNotNone(script_height)
+        self.assertEqual(css_height[1], script_height[1])
+        self.assertNotIn("__CLAMP__", page)
 
     def test_report_shows_harness_and_no_warp_footer(self):
         page = render_page({
