@@ -41,7 +41,6 @@ code { font: 14px/1.4 ui-monospace, Consolas, monospace; background: var(--hair)
 button { font: inherit; color: inherit; cursor: pointer; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
-/* step strip */
 .strip { list-style: none; display: grid; grid-template-columns: repeat(7, 1fr); gap: 14px; padding: 0; margin: 16px 0 10px; }
 .strip li { position: relative; }
 .strip li + li::before { content: "›"; position: absolute; left: -12px; top: 50%; transform: translateY(-50%);
@@ -58,7 +57,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
   border: 1px solid var(--axis); border-radius: 99px; padding: 0 8px; white-space: nowrap; }
 .key { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--ink2); font-size: 15px; margin: 0 0 14px; }
 
-/* detail */
 .detail { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 20px 22px 22px; }
 .detail-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
 .detail-head h3 { font-size: 24px; margin: 0; }
@@ -73,7 +71,6 @@ dt.limit, dd.limit { background: var(--warn-wash); padding: 4px 8px; margin: 0 -
 dt.limit { border-radius: 8px 0 0 8px; margin-right: -14px; }
 dd.limit { border-radius: 0 8px 8px 0; }
 
-/* folder */
 .folder { border: 1px solid var(--hair); border-radius: 10px; padding: 12px 14px; }
 .folder .title { font-size: 12px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--ink2); margin-bottom: 8px; }
 .folder ul { list-style: none; margin: 0; padding: 0; }
@@ -86,7 +83,6 @@ dd.limit { border-radius: 0 8px 8px 0; }
   text-transform: uppercase; color: var(--ink2); }
 .folder .empty { color: var(--ink2); font-size: 15px; padding: 5px 8px; }
 
-/* extras */
 .extra { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--hair); }
 .cards { display: grid; gap: 14px; }
 .cards.q { grid-template-columns: 1fr 1fr; }
@@ -130,7 +126,6 @@ dd.limit { border-radius: 0 8px 8px 0; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: center; color: var(--ink2); font-size: 15px; margin-top: 12px; }
 .legend span { display: inline-flex; align-items: center; gap: 7px; }
 
-/* grade */
 .presets { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 16px; }
 .presets button { background: var(--surface); border: 1px solid var(--axis); border-radius: 99px; padding: 4px 16px; }
 .presets button[aria-pressed="true"] { border-color: var(--accent); background: var(--wash); font-weight: 700; }
@@ -219,7 +214,6 @@ function el(tag, cls, text) {
   if (text != null) e.textContent = text;
   return e;
 }
-// Turns **bold** and `code` in this page's own strings into nodes.
 function rich(parent, text) {
   for (const part of text.split(/(\*\*[^*]+\*\*|`[^`]+`)/)) {
     if (part.startsWith('**')) parent.append(el('b', '', part.slice(2, -2)));
@@ -500,7 +494,6 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowLeft') go(current - 1);
 });
 
-/* ---------- the grade ---------- */
 const PARTS = [
   { id: 'eff', name: 'Efficiency', w: 0.25, min: 0.2, curve: true },
   { id: 'cq', name: 'Code quality', w: 0.25, min: 0.2, curve: true },
@@ -623,7 +616,6 @@ function showTip(lines, e, seg) {
 }
 function hideTip() { $('tip').style.display = 'none'; }
 
-/* ---------- start ---------- */
 const theme = new URLSearchParams(location.search).get('theme');
 if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme;
 const m = location.hash.match(/step=(\d)/);

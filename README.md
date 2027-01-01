@@ -30,6 +30,7 @@ Skills run as `/sheriff-stack:<name>`, for example `/sheriff-stack:walkthrough`.
 
 | Skill | What it does | Credit |
 | --- | --- | --- |
+| `architect` | Designs a change before any code is written | [pstack](https://github.com/cursor/plugins/tree/main/pstack) |
 | `bounty-hunter` | Grades your skills from real conversations and drafts fixes | |
 | `bro` | Restates the last message in plain words | [pstack](https://github.com/cursor/plugins/tree/main/pstack) |
 | `correct` | Finds mistakes agents repeat in a repo and makes each one impossible | [pstack](https://github.com/cursor/plugins/tree/main/pstack) |

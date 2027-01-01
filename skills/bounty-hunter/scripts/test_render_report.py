@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Tests for bounty-hunter report rendering."""
 
 import unittest
 from pathlib import Path

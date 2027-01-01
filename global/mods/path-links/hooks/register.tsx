@@ -1,17 +1,12 @@
 import type { Register } from 'claude-code'
 
-// A bare drive path (C:\... or C:/...) or home path (~\... or ~/...) in running text, not mid-word.
 const PATH = /(?<![\w~])((?:[A-Za-z]:|~)[\\/][^\s`'"<>|()\[\]]*[^\s`'"<>|()\[\].,;:!?])/g
-// Fenced code blocks, existing markdown links, inline code spans and bare URLs are split out of running text.
 const SPLIT = /(```[\s\S]*?(?:```|$)|\[[^\]]*\]\([^)]*\)|`[^`\n]+`|\b[a-z][a-z0-9+.-]*:\/\/[^\s<>]*)/i
 const ABSOLUTE = /^(?:[A-Za-z]:|~)[\\/]/
-// A trailing :line, :line:col or :first-last range, kept in the label and left off the link.
 const LINE = /:\d+(?::\d+|[-–]\d+)?$/
 
 const isSpan = (part: string) => part.startsWith('`') && !part.startsWith('```')
 
-// Inline code that could be a project-relative path: holds a separator, and is not absolute, a URL
-// or a command line. Whether it names a real file is the caller's check.
 function asRelative(span: string): string | undefined {
   const inner = span.slice(1, -1).trim().replace(LINE, '')
   if (ABSOLUTE.test(inner) || /^[a-z][a-z0-9+.-]*:/i.test(inner) || !/[\\/]/.test(inner)) return
@@ -66,12 +61,10 @@ export function linkify(
     .join('')
 }
 
-// The file links linkify wrote into `text`.
 export function fileLinks(text: string): string[] {
   return [...new Set([...text.matchAll(/\]\((file:\/\/\/[^)\s]+)\)/g)].map((m) => m[1] ?? ''))]
 }
 
-// The warp:// URL that opens a linkify file link in Warp's editor, at its line when it has one.
 export function warpUrl(href: string): string {
   const [file = '', fragment = ''] = href.replace(/^file:\/\/\//, '').split('#')
   const path = decodeURIComponent(file).replace(/\//g, '\\')
@@ -86,8 +79,6 @@ export function warpUrl(href: string): string {
 const seen = new Set<string>()
 
 export const register: Register = (on) => {
-  // Whether the session runs in Warp: there a plain click on a file link opens it in Warp's
-  // editor. Elsewhere the links stay plain file URLs.
   let isInWarp = false
 
   on('session.start', async ($, e, next) => {

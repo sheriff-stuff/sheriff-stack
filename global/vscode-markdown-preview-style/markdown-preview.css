@@ -1,11 +1,8 @@
-/* Bold text in the Markdown preview is the same soft gold as the editor and
-   the bold-colour Claude Code mod. */
 strong,
 b {
   color: #ffd75f;
 }
 
-/* Code inside bold text or a heading keeps its normal weight. */
 strong code,
 b code,
 h1 code,

@@ -1,8 +1,5 @@
 name: Release
 
-# Tags the version in .claude-plugin/plugin.json and creates its GitHub release.
-# Runs when that file changes on main, or by hand from the Actions tab.
-
 on:
   push:
     branches: [main]
