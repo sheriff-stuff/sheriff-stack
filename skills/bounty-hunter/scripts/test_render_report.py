@@ -1,17 +1,74 @@
 #!/usr/bin/env python3
 
+import html
+import json
+import os
 import re
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from render_report import (
+    COLLAPSED_DIFF_HEIGHT_PX,
     embedded_diffs_script,
     format_generated_at,
     open_report,
     parse_args,
     render_page,
 )
+
+
+BROWSER = next((path for path in (
+    os.environ.get("BROWSER_PATH"),
+    "C:/Program Files/Google/Chrome/Application/chrome.exe",
+    "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
+) if path and Path(path).exists()), None)
+
+CLICK_EACH_DIFF_TOGGLE = """<script>
+window.addEventListener('load', function () {
+  setTimeout(function () {
+    var seen = Array.from(document.querySelectorAll('.diff-wrap'), function (wrap) {
+      var button = wrap.querySelector('.diff-toggle');
+      var view = wrap.querySelector('.diff-view');
+      function look() {
+        return { hidden: button.hidden, label: button.textContent, height: view.clientHeight };
+      }
+      var states = [look()];
+      if (!button.hidden) {
+        button.click(); states.push(look());
+        button.click(); states.push(look());
+      }
+      return states;
+    });
+    var out = document.createElement('pre');
+    out.id = 'seen';
+    out.textContent = JSON.stringify(seen);
+    document.body.appendChild(out);
+  }, 1000);
+});
+</script>"""
+
+
+def added_lines_diff(count):
+    return f"--- a/SKILL.md\n+++ b/SKILL.md\n@@ -0,0 +1,{count} @@\n" + "+a line\n" * count
+
+
+def click_diff_toggles(page):
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        report = Path(tmp).resolve() / "report.html"
+        report.write_text(page + CLICK_EACH_DIFF_TOGGLE, encoding="utf-8")
+        run = subprocess.run(
+            [BROWSER, "--headless=new", "--disable-gpu", "--no-first-run",
+             f"--user-data-dir={Path(tmp) / 'profile'}", "--virtual-time-budget=5000",
+             "--dump-dom", report.as_uri()],
+            capture_output=True, encoding="utf-8", timeout=90,
+        )
+    return json.loads(html.unescape(re.search(r'<pre id="seen">(.*?)</pre>', run.stdout, re.S)[1]))
 
 
 class ReportRendererTests(unittest.TestCase):
@@ -103,6 +160,23 @@ class ReportRendererTests(unittest.TestCase):
         self.assertIsNotNone(script_height)
         self.assertEqual(css_height[1], script_height[1])
         self.assertNotIn("__CLAMP__", page)
+
+    @unittest.skipUnless(BROWSER, "needs Chrome or Edge; set BROWSER_PATH")
+    def test_only_a_long_diff_has_a_button_that_expands_and_collapses_it(self):
+        page = render_page({"scores": {"overall": 1.0}, "suggestions": [
+            {"diff": added_lines_diff(2)},
+            {"diff": added_lines_diff(60)},
+        ]})
+
+        short, long = click_diff_toggles(page)
+
+        self.assertEqual([state["hidden"] for state in short], [True])
+        self.assertEqual([(state["hidden"], state["label"]) for state in long],
+                         [(False, "show more"), (False, "show less"), (False, "show more")])
+        collapsed, expanded, collapsed_again = (state["height"] for state in long)
+        self.assertEqual(collapsed, COLLAPSED_DIFF_HEIGHT_PX)
+        self.assertGreater(expanded, COLLAPSED_DIFF_HEIGHT_PX)
+        self.assertEqual(collapsed_again, COLLAPSED_DIFF_HEIGHT_PX)
 
     def test_report_shows_harness_and_no_warp_footer(self):
         page = render_page({
