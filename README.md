@@ -34,6 +34,8 @@ Skills run as `/sheriff-stack:<name>`, for example `/sheriff-stack:walkthrough`.
 | `bounty-hunter` | Grades your skills from real conversations and drafts fixes | |
 | `bro` | Restates the last message in plain words | [pstack](https://github.com/cursor/plugins/tree/main/pstack) |
 | `correct` | Finds mistakes agents repeat in a repo and makes each one impossible | [pstack](https://github.com/cursor/plugins/tree/main/pstack) |
+| `create-formal-verification-skill` | Makes a skill that checks one promise your code makes in every case within a set limit, for code that tests rarely reach | [pstack](https://github.com/cursor/plugins/tree/main/pstack) |
+| `maintain-formal-verification-skill` | Updates that check after the code changes, and says whether a failure is an outdated check or a bug | [pstack](https://github.com/cursor/plugins/tree/main/pstack) |
 | `grill-me` and `grilling` | Ask hard questions to test a plan | [Matt Pocock](https://github.com/mattpocock/skills) |
 | `handoff` | Turns the conversation into a document another agent can pick up | [Matt Pocock](https://github.com/mattpocock/skills) |
 | `walkthrough` | Explains how code works and where things belong | [pstack](https://github.com/cursor/plugins/tree/main/pstack), renamed from `how` |
@@ -41,6 +43,7 @@ Skills run as `/sheriff-stack:<name>`, for example `/sheriff-stack:walkthrough`.
 | `no-comments` | Runs the `comment-sicko` subagent, then fixes the code it flags | [pstack](https://github.com/cursor/plugins/tree/main/pstack) |
 | `principle-fix-root-causes` | Traces a bug to where it starts and fixes it there | [pstack](https://github.com/cursor/plugins/tree/main/pstack) |
 | `principle-redesign-from-first-principles` | Fits a new requirement into a design as if it had been there from the start | [pstack](https://github.com/cursor/plugins/tree/main/pstack) |
+| `statechart` | Runs a TLA+ model or a Lean 4 proof, draws it as a diagram and shows the shortest path to each bug | [pstack](https://github.com/cursor/plugins/tree/main/pstack) |
 | `teach` | Runs `walkthrough` and `backstory` and joins them into one explanation | [pstack](https://github.com/cursor/plugins/tree/main/pstack) |
 | `skill-trail` | Draws a skill as a page you can click through | |
 | `unslop` | Removes AI-sounding phrases from writing | [pstack](https://github.com/cursor/plugins/tree/main/pstack) |
